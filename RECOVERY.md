@@ -1,5 +1,16 @@
 # Recovery and removal
 
+## Qt integration recovery
+
+Native `qt5`/`qt6` integration operations include configuration, generated palettes
+and user desktop overrides. Restore their operation IDs newest-first with
+`project-largo integrations restore OPERATION`, then reopen affected applications.
+Largo restores only owned INI keys and preserves unrelated later settings. A
+conflicting edit to an owned key blocks restoration for review. Restore launcher
+operations before uninstalling Largo so they do not point at a removed helper.
+Vanilla uses neutral light/dark Fusion palettes through the same adapters; it is
+not a full undo of enrollment. No global session environment needs undoing.
+
 Largo keeps appearance snapshots and integration journals. A previous-palette
 switch, restoring an integration operation and uninstalling source files are
 different actions.
@@ -57,6 +68,52 @@ Root backups are under `/var/lib/project-largo-gdm-backup/`. Setup failures prin
 the retained root-owned recovery helper command. This restores Largo's system
 configuration without restarting the desktop session or login manager. Existing
 greeter processes can retain already-loaded resources until a later startup.
+
+## Installer preflight and interrupted publication
+
+From the retained checkout:
+
+```bash
+python3 install.py --dry-run
+```
+
+This performs a read-only ownership preflight and installation plan. It neither
+repairs an interrupted transaction nor tests live GNOME behavior. Reinstall checks
+every committed file, including paths no longer in the new kit, and refuses
+changed contents or redirected symlink targets before publishing. The known
+GTK4 live-reload marker is tolerated; arbitrary GTK CSS edits are not ignored.
+Uninstall permits already-missing owned files but still rejects changed targets.
+
+Installation publication is recorded under
+`~/.local/state/oma-theme/project-largo-install/transaction/`. Its durable journal
+contains preimages and before/after hashes and modes; write intent is saved before
+each atomic file replacement. Source provenance is recorded in `provenance.json`,
+and the committed ownership record `files.json` is published last. The original
+pre-install backups survive subsequent reinstalls.
+
+On a publication exception, rollback is attempted automatically. After an
+interruption, rerunning `python3 install.py` or `python3 install.py --uninstall`
+first recovers pending publication, then continues the requested operation.
+Dry-run instead reports that recovery is required. Recovery checks all targets
+and backup hashes before restoring attempted writes in reverse order. A
+concurrent edit or changed target blocks it rather than discarding the edit.
+Preserve/review the reported file and retained transaction before retrying;
+do not delete the journal to bypass the conflict.
+
+This is a file-publication transaction, not a whole-system rollback. Initial
+cursor/icon enrollment runs after it commits and uses its own appearance record.
+Uninstall restoration is sequential, not journaled; palette snapshots and app
+integration operations have separate recovery mechanisms. Empty directories may
+remain after publication recovery.
+
+## Optional advanced runtime recovery
+
+Restoring an integration operation restores palette data/settings, not a patched
+toolkit or application binary. Follow the [advanced recipes](extras/advanced/README.md)
+to restore the saved GTK package, WordCraft bundle or OpenCode launch route/runtime.
+Remove only the affected `advanced_palette_capabilities` entry after replacing
+an advanced app runtime, until compatibility has been verified again. GTK has no
+such capability entry. Keep application documents, profiles and conversations.
 
 ## Remove the user-local installation
 

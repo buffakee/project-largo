@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.buff.OmaThemes</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-only</project_license>
+  <name>Project Largo</name>
+  <summary>Coordinate GNOME, GTK and Qt application colors</summary>
+  <description>
+    <p>Choose coordinated desktop palettes and connect supported application themes through a native GNOME interface.</p>
+    <p>Project Largo includes light and dark presets, wallpaper memory, native Qt Widgets support and recoverable per-user integration setup.</p>
+  </description>
+  <launchable type="desktop-id">oma-themes.desktop</launchable>
+  <url type="homepage">https://github.com/buffakee/project-largo</url>
+  <url type="bugtracker">https://github.com/buffakee/project-largo/issues</url>
+  <developer id="io.github.buff"><name>Project Largo contributors</name></developer>
+  <content_rating type="oars-1.1"/>
+  <supports><control>pointing</control><control>keyboard</control></supports>
+  <releases><release version="0.2.0-beta.1" date="2026-11-30" type="development"/></releases>
+</component>

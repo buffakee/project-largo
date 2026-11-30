@@ -5,6 +5,7 @@ import json
 import math
 from pathlib import Path
 import re
+import runpy
 import tempfile
 
 ROOT = Path(__file__).resolve().parent
@@ -33,6 +34,25 @@ def rgb(value):
 def mix(a, b, amount):
     return '#' + ''.join(f'{math.floor(x*(1-amount)+y*amount+0.5):02x}'
                          for x, y in zip(rgb(a), rgb(b)))
+
+
+def plan_optional(home, palette=None, ansi=None, *, capabilities=(), mode=None,
+                  vanilla=False, dark=False):
+    """Read-only planning against the real home, separate from staging render().
+
+    The engine must journal these outputs before publishing. Do not run discovery
+    against the staging home: it intentionally contains no application profiles.
+    capabilities contains only caller-verified WordCraft/OpenCode runtime support.
+    No adapter imports a machine-local engine or writes files itself.
+    """
+    outputs = {}
+    zed = runpy.run_path(str(ROOT / 'zed.py'))
+    outputs.update(zed['plan'](home, palette, ansi, vanilla, dark, mode=mode))
+    for name in ('wordcraft', 'opencode-desktop'):
+        adapter = runpy.run_path(str(ROOT / (name + '.py')))
+        outputs.update(adapter['plan'](home, palette, vanilla,
+                                      supported=name in capabilities, mode=mode))
+    return outputs
 
 
 def render(home=None):

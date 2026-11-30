@@ -150,8 +150,13 @@ def artifact(context, supplied, name):
         'office': '.local/state/noctalia/libreoffice-theme-staging/Theme_Colors.xcu',
         'office-gtk': '.local/share/themes/Noctalia-LibreOffice/gtk-3.0/gtk.css',
         'office-gtk-dark': '.local/share/themes/Noctalia-LibreOffice/gtk-3.0/gtk-dark.css',
+        'ptyxis': '.local/state/project-largo/rendered/ptyxis.palette',
+        'text-editor': '.local/state/project-largo/rendered/gtksource.xml',
+        'application-data': '.local/state/project-largo/rendered/zed-terminal.json',
     }
     path = context.home / paths[name]
+    if supplied is None:
+        supplied = getattr(context, '_operation_artifacts', None)
     value = supplied.get(path) if supplied is not None else read(path)
     if value is None:
         raise Blocked('Setup needed', 'Apply a palette or run integration setup to generate ' + name)
@@ -161,6 +166,7 @@ def artifact(context, supplied, name):
 class Adapter:
     names = ()
     restart_required = True
+    live_settings = False
 
     def __init__(self, context):
         self.c = context
@@ -170,7 +176,7 @@ class Adapter:
                     backend=backend, profile=str(profile) if profile else None, **extra)
 
     def guard(self, target):
-        if self.c.processes(self.names):
+        if not self.live_settings and self.c.processes(self.names):
             raise Blocked('Close app and retry', 'Close all ' + self.name + ' windows before changing its profile.')
         if self.name == 'libreoffice' and target.get('profile'):
             profile = Path(target['profile'])
@@ -207,9 +213,12 @@ class Adapter:
             return result(self.name, target['key'], 'Open app once', 'Open the application once, close it, then retry.')
         self.check_paths(target)
         # While open, do not read session files or extension-manager storage.
-        if self.c.processes(self.names):
+        if not self.live_settings and self.c.processes(self.names):
             return result(self.name, target['key'], 'Close app and retry', 'Close the application to verify and repair its profile safely.')
-        self.guard(target)
+        try:
+            self.guard(target)
+        except Blocked as error:
+            return result(self.name, target['key'], error.state, error.detail)
         changes = self.plan(target, artifacts, palette)
         needed = [str(path) for path, data, kind in changes if read(path) != data]
         if needed:
@@ -222,6 +231,9 @@ class Adapter:
 
     def running_outputs(self, target, palette):
         return []
+
+    def existing_hooks(self, target):
+        return False
 
     def restart_signature(self, target):
         return None
@@ -388,6 +400,13 @@ class Obsidian(Adapter):
         css = b'/* Vanilla Gnome: no palette override. */\n' if palette in VANILLA else artifact(self.c, None, 'obsidian')
         return [(Path(target['profile']) / 'snippets/noctalia.css', css)]
 
+    def existing_hooks(self, target):
+        self.check_paths(target)
+        profile = Path(target['profile'])
+        config = json.loads(read(profile / 'appearance.json') or b'{}')
+        return ('noctalia' in config.get('enabledCssSnippets', [])
+                and (profile / 'snippets/noctalia.css').is_file())
+
     def running_complete(self, target, palette):
         data = json.loads(read(Path(target['profile']) / 'appearance.json') or b'{}')
         enabled = 'noctalia' in data.get('enabledCssSnippets', [])
@@ -418,7 +437,7 @@ class Zotero(Adapter):
     def bridge(self):
         manifest = dict(manifest_version=2, name='Project Largo PDF palette bridge', version=PDF_VERSION,
                         applications={'zotero': {'id': PDF_ID,
-                                                  'strict_min_version': '7.0', 'strict_max_version': '9.*'}})
+                                                  'strict_min_version': '7.0', 'strict_max_version': '10.*'}})
         import io
         stream = io.BytesIO()
         with zipfile.ZipFile(stream, 'w', compression=zipfile.ZIP_DEFLATED) as archive:
@@ -844,8 +863,436 @@ class GDM(Adapter):
         tx.write(queue / 'request.json', json_bytes(data), 'json')
 
 
+def restore_zed(context, before, after, current):
+    from integrations import merge_restore
+    module = context.app_module('zed')
+    a, b, c = [module['parse'](v.decode()) for v in (before, after, current)]
+    had_overrides = 'theme_overrides' in a
+    # Creating the override container does not claim later unrelated themes.
+    for value in (a, b, c):
+        value.setdefault('theme_overrides', {})
+    merged = merge_restore(a, b, c)
+    if not had_overrides and not merged['theme_overrides']:
+        merged.pop('theme_overrides')
+    return module['restore_members'](current.decode(), a, b, merged).encode()
+
+
+class Zed(Adapter):
+    name, names, restart_required = 'zed', ('zed', 'zeditor', 'zed-editor'), False
+    # These are Zed's watched appearance files, not session/workspace storage.
+    live_settings = True
+
+    def discover(self):
+        installed = self.c.native('zed') or self.c.native('zeditor')
+        path = self.c.home / '.config/zed/settings.json'
+        return [self.target('native', path.parent if path.is_file() else None, absent=not installed)]
+
+    def check_paths(self, target):
+        self.c.app_module('common')['target'](self.c.home, '.config/zed/settings.json')
+        self.c.app_module('common')['target'](self.c.home, '.config/zed/themes/project-largo.json')
+
+    def guard(self, target):
+        super().guard(target)
+        self.check_paths(target)
+
+    def enroll(self, target, tx, artifacts, palette):
+        self.guard(target)
+        paths = [self.c.home / '.config/zed/settings.json',
+                 self.c.home / '.config/zed/themes/project-largo.json']
+        before = {p: read(p) for p in paths}
+        changes = self.plan(target, artifacts, palette)
+        # Planning reads live JSONC. Never publish a merge based on an older
+        # settings version, including edits made while planning another output.
+        if any(read(p) != value for p, value in before.items()):
+            raise ValueError('Zed appearance changed during planning; retry with current settings')
+        for path, data, kind in changes:
+            tx.write(path, data, kind, expected=before[path])
+
+    def plan(self, target, artifacts, palette):
+        self.check_paths(target)
+        module = self.c.app_module('zed')
+        module['_c']['installed'] = lambda *args, **kwargs: bool(self.c.native('zed') or self.c.native('zeditor'))
+        vanilla = palette in VANILLA
+        data = {} if vanilla else json.loads(artifact(self.c, artifacts, 'application-data'))
+        outputs = module['plan'](self.c.home, data.get('palette'), data.get('terminal'),
+                                 vanilla, palette == VANILLA[1], mode=data.get('mode'))
+        return [(p, value, 'zed-jsonc' if p.name == 'settings.json' else 'file') for p, value in outputs.items()]
+
+
+class GTKApplication(Adapter):
+    restart_required = False
+    command = ''
+
+    def guard(self, target):
+        # GSettings is the application's supported live settings interface.
+        common = self.c.app_module('common')
+        paths = (['.local/share/gtksourceview-' + str(v) + '/styles/project-largo.xml' for v in (4, 5)]
+                 if self.name == 'text-editor' else
+                 ['.local/share/org.gnome.Ptyxis/palettes/project-largo-' + s + '.palette' for s in ('a', 'b')])
+        for path in paths:
+            common['target'](self.c.home, path)
+
+    def discover(self):
+        if not self.c.native(self.command):
+            return [self.target('native', absent=True)]
+        objects = self.c.gtk_settings()
+        names = [name for name in objects if (name == 'org.gnome.TextEditor' if self.name == 'text-editor'
+                                              else name.startswith('org.gnome.Ptyxis.Profile:'))]
+        return [self.target('native', self.c.home, setting=name) for name in names] or [self.target('native')]
+
+    def changes(self, target, artifacts, palette):
+        from integrations import setting_value
+        from gi.repository import GLib
+        name = target['setting']
+        obj = self.c.gtk_settings().get(name)
+        if obj is None:
+            raise Blocked('Open app once', 'Application schema/profile no longer available.')
+        key = 'style-scheme' if self.name == 'text-editor' else 'palette'
+        current = obj.get_string(key)
+        if palette in VANILLA:
+            managed = ('project-largo',) if self.name == 'text-editor' else ('project-largo-a', 'project-largo-b')
+            return {}, key, None if current in managed else setting_value(obj, key)
+        helper = self.c.app_module('gtk-apps')
+        value = artifact(self.c, artifacts, self.name)
+        outputs = helper['plan'](self.c.home, ptyxis=value if self.name == 'ptyxis' else None,
+                                gtksource=value if self.name == 'text-editor' else None, objects={name: obj})
+        if self.name == 'text-editor':
+            selected = 'project-largo'
+        else:
+            # Shared slot files may already have been published for a previous
+            # profile. Decide from the batch's original state, never that result.
+            original = getattr(self, '_profile_before', {}).get(name, (current, None))[0]
+            selected = original if original in ('project-largo-a', 'project-largo-b') else 'project-largo-a'
+            active = self.c.home / f'.local/share/org.gnome.Ptyxis/palettes/{selected}.palette'
+            old_content = self._slot_before[selected] if hasattr(self, '_slot_before') else read(active)
+            signature = getattr(self, '_signature_before', {}).get(name)
+            # Without a successful per-profile digest (first enrollment or an
+            # older registry), a managed slot's loaded generation is unknown.
+            missed_refresh = signature != digest(value)
+            if original == selected and (old_content != value or missed_refresh):
+                selected = 'project-largo-b' if selected == 'project-largo-a' else 'project-largo-a'
+        return outputs, key, GLib.Variant('s', selected).print_(True)
+
+    def inspect(self, target, artifacts=None, palette=None):
+        from integrations import setting_value
+        if target.get('absent'):
+            return result(self.name, target['key'], 'Not installed', 'Optional native application is absent.')
+        if not target.get('setting'):
+            return result(self.name, target['key'], 'Open app once', 'No supported schema/registered profile; initialize the app and retry.')
+        outputs, key, value = self.changes(target, artifacts, palette)
+        obj = self.c.gtk_settings()[target['setting']]
+        needed = any(read(p) != data for p, data in outputs.items()) or setting_value(obj, key) != value
+        return result(self.name, target['key'], 'Setup needed' if needed else 'Ready',
+                      'Native application assets and settings need refresh.' if needed else 'Native assets and selected setting verified.')
+
+    def enroll(self, target, tx, artifacts, palette):
+        from integrations import setting_value
+        outputs, key, value = self.changes(target, artifacts, palette)
+        name = target['setting']
+        before = setting_value(self.c.gtk_settings()[name], key)
+        if hasattr(self, '_profile_before') and before != self._profile_before[name][1]:
+            raise ValueError('Ptyxis profile changed since batch planning')
+        for path, data in outputs.items():
+            tx.write(path, data)
+        tx.setting(name, key, value, expected=before)
+
+    def target(self, backend, profile=None, **extra):
+        target = super().target(backend, profile, **extra)
+        if extra.get('setting'):
+            target['key'] += ':' + extra['setting']
+        return target
+
+
+class Ptyxis(GTKApplication):
+    name, command = 'ptyxis', 'ptyxis'
+
+    def discover(self):
+        from integrations import setting_value
+        targets = super().discover()
+        self._profile_before, self._slot_before, self._signature_before = {}, {}, {}
+        active = [target for target in targets if target.get('setting')]
+        if active:
+            self.guard(active[0])
+            objects = self.c.gtk_settings()
+            self._profile_before = {target['setting']: (
+                objects[target['setting']].get_string('palette'),
+                setting_value(objects[target['setting']], 'palette')) for target in active}
+            registry = self.c.registry()
+            self._signature_before = {target['setting']: registry.get(target['key'], {}).get('signature')
+                                      for target in active}
+            self._slot_before = {slot: read(self.c.home / f'.local/share/org.gnome.Ptyxis/palettes/{slot}.palette')
+                                 for slot in ('project-largo-a', 'project-largo-b')}
+        return targets
+
+    def restart_signature(self, target):
+        obj = self.c.gtk_settings().get(target.get('setting'))
+        if obj is None:
+            return None
+        slot = obj.get_string('palette')
+        if slot not in ('project-largo-a', 'project-largo-b'):
+            return None
+        self.guard(target)
+        return digest(read(self.c.home / f'.local/share/org.gnome.Ptyxis/palettes/{slot}.palette'))
+
+
+class TextEditor(GTKApplication):
+    name, command = 'text-editor', 'gnome-text-editor'
+
+
+class QtApplication(Adapter):
+    """qtct profiles and native Widgets launchers; never mutate session env."""
+    restart_required = True
+    live_settings = True
+    major = 0
+
+    def discover(self):
+        return [self.target('native', self.c.home)]
+
+    def guard(self, target):
+        import gtk_support
+        for relative in (f'.config/qt{self.major}ct/qt{self.major}ct.conf',
+                         f'.config/qt{self.major}ct/colors/project-largo.conf',
+                         '.local/share/applications'):
+            gtk_support.safe_target(self.c.home, relative)
+
+    def icon_theme(self, vanilla):
+        if vanilla:
+            return 'Adwaita'
+        from gi.repository import Gio
+        return Gio.Settings.new('org.gnome.desktop.interface').get_string('icon-theme')
+
+    def plan(self, target, artifacts, palette):
+        import qt_support
+        import gtk_support
+        self.guard(target)
+        if not qt_support.plugin(self.major):
+            raise Blocked('Setup needed', f'Install the Qt{self.major} platform-theme plugin '
+                          f'(Fedora: sudo dnf install qt{self.major}ct), then refresh integrations.')
+        vanilla = palette in VANILLA
+        data = qt_support.neutral(palette == VANILLA[1]) if vanilla else json.loads(
+            artifact(self.c, artifacts, 'application-data'))['palette']
+        profile = self.c.home / f'.config/qt{self.major}ct/qt{self.major}ct.conf'
+        colors = profile.parent / 'colors/project-largo.conf'
+        self._qt_before = {profile: read(profile), colors: read(colors)}
+        path_value = '"' + str(colors).replace('\\', '\\\\').replace('"', '\\"') + '"'
+        icon = self.icon_theme(vanilla)
+        if not re.fullmatch(r'[A-Za-z0-9_.-]+', icon):
+            raise ValueError('Unsupported Qt icon theme name')
+        content = qt_support.edit((self._qt_before[profile] or b'').decode(), 'Appearance',
+                                  dict(style='Fusion', custom_palette='true',
+                                       color_scheme_path=path_value, icon_theme=icon))
+        outputs = [(colors, qt_support.palette(data, self.major), 'file'),
+                   (profile, content.encode(), 'qt-ini')]
+        observed = {}
+        launchers, self._qt_unsupported = qt_support.launchers(self.c.home, self.major, observed=observed)
+        for path, value in launchers.items():
+            gtk_support.safe_target(self.c.home, str(path.relative_to(self.c.home)))
+            self._qt_before[path] = observed[path] if path in observed else read(path)
+            outputs.append((path, value, 'text'))
+        self._qt_launcher_count = len(launchers)
+        return outputs
+
+    def inspect(self, target, artifacts=None, palette=None):
+        outcome = super().inspect(target, artifacts, palette)
+        if outcome['state'] in ('Ready', 'Setup needed') and hasattr(self, '_qt_launcher_count'):
+            outcome['detail'] += (f' Qt{self.major} Fusion profile; {self._qt_launcher_count} native Widgets '
+                                  'launcher(s). Reopen affected apps through their launcher. '
+                                  'Terminal launches: project-largo qt-run --major ' + str(self.major) + ' -- APP.')
+            if self._qt_unsupported:
+                outcome['unsupported_launchers'] = self._qt_unsupported
+                outcome['detail'] += ' Not enrolled: ' + '; '.join(self._qt_unsupported)
+        return outcome
+
+    def enroll(self, target, tx, artifacts, palette):
+        for path, content, kind in self.plan(target, artifacts, palette):
+            tx.write(path, content, kind, mode=0o644, expected=self._qt_before[path])
+
+
+class Qt5(QtApplication):
+    name, major = 'qt5', 5
+
+
+class Qt6(QtApplication):
+    name, major = 'qt6', 6
+
+
+class GNOMELaunchers(Adapter):
+    name = 'gnome-launchers'
+    live_settings = True
+    restart_required = False
+
+    def discover(self):
+        import gnome_launchers
+        local = self.c.home / '.local/share/applications'
+        exports = (self.c.home / '.local/share/flatpak/exports/share/applications',
+                   Path('/var/lib/flatpak/exports/share/applications'))
+        found = []
+        for app in gnome_launchers.APPS:
+            if not self.c.flatpak(app):
+                continue
+            sources = {p.name: p for base in reversed(exports) for p in base.glob(app + '*.desktop')}
+            sources.update({p.name: p for p in local.glob(app + '*.desktop')})
+            # Legacy Chromium web-app IDs are also enrolled when their Exec
+            # explicitly identifies the installed Chromium Flatpak.
+            if app == 'org.chromium.Chromium':
+                sources.update({p.name: p for p in local.glob('chrome-*.desktop')})
+            for name, source in sorted(sources.items()):
+                found.append(self.target('flatpak', self.c.home, app_id=app,
+                                         source=str(source), destination=str(local / name)))
+                found[-1]['key'] += ':' + name
+        return found or [self.target('flatpak', absent=True)]
+
+    def check_paths(self, target):
+        import gtk_support
+        gtk_support.safe_target(self.c.home, str(Path(target['destination']).relative_to(self.c.home)))
+
+    def guard(self, target):
+        self.check_paths(target)
+        if target['app_id'] == 'org.chromium.Chromium':
+            base = self.c.home / '.var/app/org.chromium.Chromium/config/chromium'
+            if self.c.processes(('chrome', 'chromium')) or (base / 'SingletonLock').exists() or (base / 'SingletonLock').is_symlink():
+                raise Blocked('Close app and retry', 'Close Chromium and its web apps before enrolling native GTK frames.')
+
+    def plan(self, target, artifacts, palette):
+        import gnome_launchers
+        import gtk_support
+        self.guard(target)
+        source = Path(target['source'])
+        destination = Path(target['destination'])
+        raw = read(destination) if destination.exists() else source.read_bytes()
+        self._launcher_before = {destination: read(destination)}
+        try:
+            data, args = gnome_launchers.enroll(raw, target['app_id'], self.c.root / 'gnome_launchers.py')
+        except ValueError as error:
+            raise Blocked('Setup needed', str(error)) from error
+        changes = [(destination, data, 'text')]
+        if target['app_id'] == 'org.chromium.Chromium':
+            path = gtk_support.safe_target(self.c.home, '.var/app/org.chromium.Chromium/config/chromium/' +
+                                           gnome_launchers.profile(args) + '/Preferences')
+            raw = read(path)
+            if raw is None:
+                raise Blocked('Open app once', 'Initialize the selected Chromium profile, close it and retry.')
+            self._launcher_before[path] = raw
+            prefs = json.loads(raw)
+            prefs.setdefault('browser', {})['custom_chrome_frame'] = False
+            theme = prefs.setdefault('extensions', {}).setdefault('theme', {})
+            theme.update(system_theme=1, id='')
+            changes.append((path, json_bytes(prefs), 'json'))
+        return changes
+
+    def enroll(self, target, tx, artifacts, palette):
+        # Profile and launcher edits remain covered by the existing per-target
+        # journal, including selective JSON restoration of unrelated preferences.
+        for path, data, kind in self.plan(target, artifacts, palette):
+            tx.write(path, data, kind, mode=0o644, expected=self._launcher_before[path])
+
+
+class GTKSupport(Adapter):
+    name = 'gtk-support'
+    restart_required = False
+    live_settings = True
+
+    def discover(self):
+        import gtk_support
+        installed = [app for app in gtk_support.APPS if self.c.flatpak(app)]
+        return [self.target('flatpak', self.c.home, apps=installed, absent=not installed)]
+
+    def check_paths(self, target):
+        import gtk_support
+        gtk_support.safe_target(self.c.home, '.local/share/flatpak/overrides/global')
+        for app in target.get('apps', []):
+            gtk_support.safe_target(self.c.home, '.local/share/flatpak/overrides/' + app)
+
+    def guard(self, target):
+        self.check_paths(target)
+
+    def permission_policy(self):
+        import gtk_support
+        # Global user denials also express user intent: never supersede them
+        # by adding a more-specific per-application grant.
+        gtk_support.override(read(self.c.home / '.local/share/flatpak/overrides/global'))
+
+    def plan(self, target, artifacts, palette):
+        import gtk_support
+        self.guard(target)
+        self.permission_policy()
+        # Permissions remain usable in stock mode; removing them could break
+        # unrelated application settings. Explicit journal restore removes them.
+        try:
+            outputs = gtk_support.theme_files(self.c.home)
+        except FileNotFoundError as error:
+            raise Blocked('Setup needed', str(error)) from error
+        for app in target['apps']:
+            path = gtk_support.safe_target(self.c.home, '.local/share/flatpak/overrides/' + app)
+            outputs[path] = gtk_support.override(read(path))
+        return [(path, value, 'text' if path.parent.name == 'overrides' else 'file')
+                for path, value in outputs.items()]
+
+    def enroll(self, target, tx, artifacts, palette):
+        # Permission policy applies when adding access, not when restoring a
+        # journal to remove it after a user's later global denial.
+        tx.guard = lambda: (self.guard(target), self.permission_policy())
+        before = {self.c.home / '.local/share/flatpak/overrides/' / app:
+                  read(self.c.home / '.local/share/flatpak/overrides/' / app)
+                  for app in target['apps']}
+        changes = self.plan(target, artifacts, palette)
+        for path, value, kind in changes:
+            if path in before:
+                tx.write(path, value, kind, mode=0o644, expected=before[path])
+            else:
+                tx.write(path, value, kind, mode=0o644)
+
+
+class AdvancedPalette(Adapter):
+    restart_required = False
+
+    def discover(self):
+        installed = (self.c.flatpak('ai.storyteller.wordcraft') if self.name == 'wordcraft' else
+                     self.c.native('opencode-desktop', (Path('/opt/OpenCode/ai.opencode.desktop'),)))
+        return [self.target('advanced', self.c.home, absent=not installed)]
+
+    def guard(self, target):
+        self.c.app_module('common')['target'](self.c.home, self.c.app_module(self.name)['RELATIVE'])
+
+    def inspect(self, target, artifacts=None, palette=None):
+        if target.get('absent'):
+            return result(self.name, target['key'], 'Not installed', 'Optional application is absent.')
+        if self.name not in self.c.config().get('advanced_palette_capabilities', []):
+            return result(self.name, target['key'], 'Setup needed',
+                          'Requires a verified compatible palette runtime and launch route; stock or updated runtimes are not automatically adapted.')
+        outputs = self.plan(target, artifacts, palette)
+        if not outputs:
+            return result(self.name, target['key'], 'Open app once', 'Initialize the supported runtime and retry.')
+        needed = any(read(p) != data for p, data, kind in outputs)
+        return result(self.name, target['key'], 'Setup needed' if needed else 'Ready',
+                      'Advanced runtime data requires publication.' if needed else 'Palette data, compatible runtime bytes and launch route verified.')
+
+    def plan(self, target, artifacts, palette):
+        if self.name not in self.c.config().get('advanced_palette_capabilities', []):
+            raise Blocked('Setup needed', 'Compatible palette-aware runtime and launch route have not been verified.')
+        module = self.c.app_module(self.name)
+        # Discovery is owned by Context, including the injected test/distribution backend.
+        module['_c']['installed'] = lambda *args, **kwargs: not self.discover()[0]['absent']
+        data = {} if palette in VANILLA else json.loads(artifact(self.c, artifacts, 'application-data'))
+        outputs = module['plan'](self.c.home, data.get('palette'), vanilla=palette in VANILLA,
+                                 supported=True, mode=data.get('mode'))
+        return [(p, value, 'file') for p, value in outputs.items()]
+
+
+class WordCraft(AdvancedPalette):
+    name = 'wordcraft'
+
+
+class OpenCodeDesktop(AdvancedPalette):
+    name = 'opencode-desktop'
+
+
 def adapters(context, app=None):
-    classes = (LibreOffice, Zen, Obsidian, Zotero, GDM)
+    classes = (LibreOffice, Zen, Obsidian, Zotero, GDM, Zed, Ptyxis, TextEditor, GTKSupport, GNOMELaunchers, Qt5, Qt6)
+    # Advanced runtimes are opt-in, never implied by a normal setup invocation.
+    advanced = (WordCraft, OpenCodeDesktop)
+    enabled = context.config().get('advanced_palette_capabilities', [])
+    classes += tuple(cls for cls in advanced if cls.name == app or cls.name in enabled)
     if app and app not in {cls.name for cls in classes}:
         raise ValueError('Unknown maintained integration: ' + app)
     return [cls(context) for cls in classes if app is None or cls.name == app]

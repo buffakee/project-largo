@@ -36,6 +36,16 @@ GTK, libadwaita, PyGObject, LibreOffice, Zotero, Zen, Firefox, Obsidian, Spiceti
 
 - **Bibata Modern Ice v2.0.6**, by Abdulkaiz Khatri and contributors: <https://github.com/ful1e5/Bibata_Cursor/tree/v2.0.6>, GPL-3.0-or-later per upstream license. Installed XCursors and license are included in `assets/appearance/icons.tar.xz`; corresponding tagged SVG/build source and full license are included in `bibata-v2.0.6-source.tar.gz` alongside it.
 - **Yet Another Monochrome Icon Set**, dirn-typo and credited contributors: <https://bitbucket.org/dirn-typo/yet-another-monochrome-icon-set/>, installed source checkout base `227359bea788d55d202d9aad5f2daf63fe644cc3`. GPL version 3 license, `Authors`, readme and original SVGs are included in the icon archive. The installed tree lacks the HyprMod icon. Original artwork is retained; runtime recoloring is performed on generated copies.
-- **Wallpapers:** 54 unmodified images explicitly selected from the existing user's theme associations, with hashes and associations in `assets/appearance/manifest.json`. Per-image original artist/license metadata is not available in those local associations and is not inferred from a palette's `_source` URL. These files are not claimed as original GPL Largo artwork. Resolve this provenance for public redistribution of the collection; the repository remains the private experimental snapshot.
+- **Wallpapers:** 55 images from the existing theme associations, with hashes in `assets/appearance/manifest.json`. Fifty were matched byte-for-byte to Git blobs in [Omarchy history at 7488eaded43de68ff9d2d7e4bf50cd48e112eb0f](https://github.com/omacom/omarchy/tree/7488eaded43de68ff9d2d7e4bf50cd48e112eb0f/themes), before later recompression/WebP conversion. Omarchy declares MIT at repository level; its notice is retained. That records the collection's declared terms, not a claim that Largo authored each image.
+- **Valve's Largo wallpaper:** the bundled `largo_wallpaper_1_desktop.jpg` exactly matches the image linked by [Valve's Dota 2 Largo page](https://www.dota2.com/largo), SHA256 `e759cbb95a2847306a771c3dc1088c782cb07e84cec0a94b5b5c9535ed4a8dbf`. [Steam Subscriber Agreement section 2.D](https://store.steampowered.com/subscriber_agreement/#2) contains Valve's non-commercial fan-art permission. Its wording is specifically about fan art incorporating Valve game content; it is not a blanket open-source license for Valve downloads. Retain Valve's rights and applicable terms separately from Largo code. This artwork is not claimed to be GPL/MIT or COPR-eligible merely because the application is free.
+- **Remaining collection attribution:** `Bubblegum.png`, `ign_outer_space.png`, `matte-black-1.png` and `matte-black-2.png` are retained from the supplied wallpaper collection; their exact original upstream matches have not yet been recorded. The maintainer identifies the collection as used with Omarchy. They are not claimed as newly authored Largo GPL artwork. Existing file hashes are unchanged.
+
+## Independence from Valve
+
+Project Largo is independently developed. Its name and original visual inspiration
+reference Valve's Largo character, but the project is not affiliated with,
+endorsed by, sponsored by, or officially connected to Valve Corporation, Dota 2,
+or that character. Associated Valve artwork and trademarks belong to their
+respective rights holders. This statement is not a replacement for asset terms.
 
 Browser profiles, personal application settings, personal vaults, runtime backups and authentication material are not part of this repository.

@@ -21,8 +21,10 @@ def main():
         for palette in sorted((ROOT / 'assets/noctalia/palettes').glob('oma *.json')):
             directory = Path(temporary) / palette.stem
             directory.mkdir()
-            tokens, _ = backend.render(json.loads(palette.read_text()), [], directory)
-            request = dict(version=1, vanilla=False, palette=palette.stem, tokens=tokens)
+            definition = json.loads(palette.read_text())
+            tokens, _ = backend.render(definition, [], directory)
+            request = dict(version=1, vanilla=False, palette=palette.stem, tokens=tokens,
+                           light=definition.get('_mode', 'dark') == 'light')
             gdm_admin.render(request, directory)
             for variant in ('dark', 'light'):
                 subprocess.run(['/usr/bin/python3', '-I', '-c',
@@ -38,7 +40,7 @@ def main():
                                       f'/org/gnome/shell/theme/gnome-shell-{"light" if light else "dark"}.css')
             for variant in ('dark', 'light'):
                 assert (directory / f'gnome-shell-{variant}.css').read_text() == stock
-        print('PASS: 36 native GDM stylesheet parses and exact Vanilla stock resources; no system installation or login test')
+        print('PASS: all custom native GDM stylesheet parses and exact Vanilla stock resources; no system installation or login test')
 
 
 if __name__ == '__main__':

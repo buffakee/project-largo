@@ -1,0 +1,50 @@
+Name:           project-largo
+Version:        @RPM_VERSION@
+Release:        @RELEASE@%{?dist}
+Summary:        Coordinated GNOME, GTK and Qt application colors
+# Separate artwork/contribution notices are recorded in THIRD_PARTY.md.
+# Default builds are local proofs; GitHub betas use an explicit build mode.
+# Do not infer unrestricted/COPR eligibility from the application's code license.
+License:        GPL-3.0-only AND MIT AND GPL-3.0-or-later AND LicenseRef-Largo-Unresolved-Assets
+URL:            https://github.com/buffakee/project-largo
+Source0:        project-largo-@RPM_VERSION@.tar.gz
+BuildArch:      noarch
+BuildRequires:  python3
+@REQUIRES@
+Requires:       polkit
+Requires:       /usr/bin/dnf
+Requires:       gnome-shell-extension-user-theme
+
+%description
+Project Largo coordinates GNOME, GTK and native Qt Widgets colors and supported
+application integrations. Per-account configuration is prepared as the user.
+This is an unsigned, local packaging proof, not a public release artifact.
+
+%prep
+%setup -q
+
+%build
+# Python source application; no network or account setup during package build.
+
+%install
+mkdir -p %{buildroot}%{_datadir}/project-largo
+cp -a . %{buildroot}%{_datadir}/project-largo/
+mkdir -p %{buildroot}%{_bindir} %{buildroot}%{_datadir}/applications %{buildroot}%{_metainfodir}
+install -m 0755 packaging/rpm-launcher %{buildroot}%{_bindir}/project-largo
+ln -s project-largo %{buildroot}%{_bindir}/oma-theme
+install -m 0644 packaging/oma-themes.desktop %{buildroot}%{_datadir}/applications/
+install -m 0644 packaging/io.github.buff.OmaThemes.metainfo.xml %{buildroot}%{_metainfodir}/
+
+%check
+python3 -c 'import ast,pathlib; [ast.parse(p.read_text()) for p in pathlib.Path("src").glob("*.py")]'
+
+%files
+%{_bindir}/project-largo
+%{_bindir}/oma-theme
+%{_datadir}/applications/oma-themes.desktop
+%{_metainfodir}/io.github.buff.OmaThemes.metainfo.xml
+%{_datadir}/project-largo/
+
+%changelog
+* Mon Nov 30 2026 Project Largo maintainers - @RPM_VERSION@-@RELEASE@
+- Local RPM installation and upgrade proof; no privileged per-user scriptlets.

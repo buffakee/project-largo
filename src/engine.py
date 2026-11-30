@@ -71,6 +71,14 @@ def presets():
     return {'Vanilla Gnome': None, 'Vanilla Gnome Dark': None, **palettes()}
 
 
+def palette_mode(name):
+    source = palettes().get(name)
+    mode = json.loads(source.read_text()).get('_mode', 'dark') if source else 'dark'
+    if mode not in ('dark', 'light'):
+        raise ValueError('Unsupported palette mode: ' + str(mode))
+    return mode
+
+
 def remember_wallpaper(name):
     load_module('oma_wallpaper', ROOT / 'wallpaper.py').remember(types.SimpleNamespace(**globals()), name)
 
@@ -116,7 +124,8 @@ def selection():
     return json.loads(path.read_text()) if path.exists() else {'palette': 'oma Gruvbox'}
 
 
-def shell_css(tokens, stock, panel_background_role='shadow'):
+def shell_css(tokens, stock, panel_background_role='shadow', panel_background=None,
+              panel_foreground=None, chrome_roles=None):
     """Adapt stock GNOME 50 color constants; retain every native geometry rule."""
     def color(value):
         value = value.lower()
@@ -162,6 +171,19 @@ StEntry {{ selection-background-color: {tokens['primary']}; selected-color: {tok
         if panel_background_role not in ('surface', 'shadow'):
             raise ValueError('Unsupported GNOME panel background role: ' + str(panel_background_role))
         css += f'\n/* Palette-owned GNOME top bar background. */\n#panel {{ background-color: {tokens[panel_background_role]}; }}\n'
+    for value in (panel_background, panel_foreground):
+        if value is not None and (not isinstance(value, str) or not re.fullmatch(r'#[\da-fA-F]{6}', value)):
+            raise ValueError('Invalid GNOME panel color: ' + str(value))
+    if panel_background is not None:
+        css += f'\n#panel {{ background-color: {panel_background}; }}\n'
+    if chrome_roles is not None or panel_foreground is not None:
+        adapter = load_module('oma_shell_roles', ROOT / 'shell-roles.py')
+        if chrome_roles is not None:
+            css += adapter.render(stock, tokens, chrome_roles, color)
+        else:
+            roles = {'background': panel_background or tokens[panel_background_role or 'shadow'],
+                     'foreground': panel_foreground}
+            css += adapter.render(stock, tokens, roles, color, roots=('#panel',))
     return '/* Oma GNOME 50 palette adapter; regenerate with oma-theme. */\n' + css
 
 
@@ -169,6 +191,9 @@ def template_specs():
     # Existing user-owned sources are reused without running their compositor hooks.
     return [
         ('application-palette.json', '.local/state/noctalia/application-themes/palette.json'),
+        ('roles-ptyxis.palette', '.local/state/project-largo/rendered/ptyxis.palette'),
+        ('roles-gtksource.xml', '.local/state/project-largo/rendered/gtksource.xml'),
+        ('roles-zed-terminal.json', '.local/state/project-largo/rendered/zed-terminal.json'),
         ('roles-gtk3.css', '.config/gtk-3.0/noctalia.css'),
         ('roles-gtk4.css', '.config/gtk-4.0/noctalia.css'),
         ('opencode-transparent.json', '.config/opencode/themes/matugen-transparent.json'),
@@ -217,7 +242,8 @@ def stage_integrations(name, directory):
     definition = json.loads(source.read_text())
     directory.mkdir(parents=True, exist_ok=True)
     needed = {'application-palette.json', 'roles-obsidian.css', 'roles-zen-chrome.css',
-              'roles-zen-content.css', 'zotero-pdf-theme.json', 'libreoffice-colors.xcu'}
+               'roles-zen-content.css', 'zotero-pdf-theme.json', 'libreoffice-colors.xcu',
+               'roles-ptyxis.palette', 'roles-gtksource.xml', 'roles-zed-terminal.json'}
     specs = [(NOCTALIA / 'templates' / template, HOME / target)
              for template, target in template_specs() if template in needed]
     backend = load_module('largo_setup_renderer', ROOT / 'renderer.py').NoctaliaRenderer()
@@ -228,6 +254,10 @@ def stage_integrations(name, directory):
     outputs = {}
     for index, (template, target) in enumerate(specs):
         value = rendered[index]
+        if template.name == 'roles-zed-terminal.json':
+            data = json.loads(value)
+            data['mode'] = definition.get('_mode', 'dark')
+            value = (json.dumps(data, indent=2) + '\n').encode()
         if template.suffix == '.json':
             json.loads(value)
         elif template.suffix == '.xcu':
@@ -252,6 +282,7 @@ def stage_palette(name, directory, desktop='gnome'):
         raise ValueError('Unknown palette: ' + name)
     check_render_dependencies(desktop)
     definition = json.loads(source.read_text())
+    mode = palette_mode(name)
     original = definition['dark']
     directory.mkdir(parents=True, exist_ok=True)
     # Both maps support templates with legacy dark/light compatibility branches.
@@ -270,7 +301,11 @@ def stage_palette(name, directory, desktop='gnome'):
     import integrations
     enabled = integrations.Context(HOME).config().get('templates', ['alacritty', 'btop', 'foot', 'helix', 'starship'])
     for name in ('alacritty', 'btop', 'foot', 'helix', 'starship'):
-        entry = builtin[name]
+        # Optional template inventories change between native renderer releases.
+        # An absent optional integration must not prevent GNOME palette staging.
+        entry = builtin.get(name)
+        if entry is None:
+            continue
         target = expand_output(entry['output_path'])
         if name in enabled and target.is_file():
             specs.append((builtin_root / entry['input_path'], str(target)))
@@ -291,6 +326,30 @@ def stage_palette(name, directory, desktop='gnome'):
     for index, (template, target) in enumerate(specs):
         path = directory / f'{index}-{template.name}'
         text = artifacts[index].decode()
+        if template.name == 'roles-zed-terminal.json':
+            data = json.loads(text)
+            data['mode'] = mode
+            text = json.dumps(data, indent=2) + '\n'
+        if template.name == 'yamis-colour.json' and '_icon_color' in definition:
+            color = definition['_icon_color']
+            if not isinstance(color, str) or not re.fullmatch(r'#[\da-fA-F]{6}', color):
+                raise ValueError('Invalid icon color: ' + str(color))
+            text = json.dumps({'accent': color}, indent=2) + '\n'
+        if mode == 'light' and template.name in ('roles-gtk3.css', 'roles-gtk4.css'):
+            # Filled controls retain primary/on-primary; standalone ink must be dark.
+            text += f'''\n/* Light-palette ink accents; retain pastel filled actions. */
+@define-color accent_color {tokens['terminal_normal_magenta']};
+@define-color link_color {tokens['terminal_normal_magenta']};
+@define-color visited_link_color {tokens['terminal_normal_blue']};
+@define-color theme_selected_bg_color {tokens['primary']};
+*:link, link, button.link {{ color: {tokens['terminal_normal_magenta']}; }}
+*:visited {{ color: {tokens['terminal_normal_blue']}; }}
+*:{'focus' if template.name == 'roles-gtk3.css' else 'focus-visible'} {{ outline-color: {tokens['outline']}; }}
+'''
+            if template.name == 'roles-gtk4.css':
+                text += f":root {{ --accent-color: {tokens['terminal_normal_magenta']}; }}\n"
+        # Native validators must inspect the exact artifact that will be published.
+        path.write_text(text)
         if '{{' in text:
             raise ValueError('Unresolved template: ' + template.name)
         if template.suffix == '.json' or template.name.endswith('.json.tpl'):
@@ -337,7 +396,9 @@ def stage_palette(name, directory, desktop='gnome'):
         if not re.search(r'\b50\.', version):
             raise ValueError('Shell adapter requires GNOME 50; review it for ' + version)
         stock = run(['/usr/bin/gresource', 'extract', RESOURCE, '/org/gnome/shell/theme/gnome-shell-dark.css'])
-        css = shell_css(tokens, stock, definition.get('_gnome_panel_background_role', 'shadow'))
+        css = shell_css(tokens, stock, definition.get('_gnome_panel_background_role', 'shadow'),
+                        definition.get('_gnome_panel_background'), definition.get('_gnome_panel_foreground'),
+                        definition.get('_gnome_chrome'))
         (directory / 'gnome-shell.css').write_text(css)
         for slot in ('a', 'b'):
             outputs[HOME / f'.local/share/themes/Oma-GNOME-{slot}/gnome-shell/gnome-shell.css'] = css.encode()
@@ -431,14 +492,28 @@ def restore_snapshot(directory):
         else:
             path.unlink(missing_ok=True)
     restore_settings(json.loads((directory / 'settings.json').read_text()))
+    gtk_live_reload()
+
+
+def gtk_live_reload():
+    return load_module('oma_gtk_live', ROOT / 'gtk-live.py').commit(types.SimpleNamespace(**globals()))
 
 
 def appearance(tokens, name, desktop, restore=False):
     from gi.repository import Gio
     settings = settings_objects()
     obj = settings[SCHEMA]
-    obj.set_string('gtk-theme', 'adw-gtk3-dark')
-    obj.set_string('color-scheme', 'prefer-dark')
+    mode = palette_mode(name)
+    obj.set_string('gtk-theme', 'adw-gtk3' if mode == 'light' else 'adw-gtk3-dark')
+    obj.set_string('color-scheme', 'prefer-' + mode)
+    setting = load_module('oma_vanilla_settings', ROOT / 'vanilla.py').setting
+    for version in (3, 4):
+        path = HOME / f'.config/gtk-{version}.0/settings.ini'
+        text = path.read_text() if path.exists() else '[Settings]\n'
+        text = setting(text, 'gtk-application-prefer-dark-theme', 'false' if mode == 'light' else 'true', 'Settings')
+        if version == 3:
+            text = setting(text, 'gtk-theme-name', 'adw-gtk3' if mode == 'light' else 'adw-gtk3-dark', 'Settings')
+        atomic(path, text)
     # Standard GNOME accent is a fallback for clients that ignore custom CSS.
     accents = {'blue': '#3584e4', 'teal': '#2190a4', 'green': '#3a944a', 'yellow': '#c88800',
                'orange': '#ed5b00', 'red': '#e62d42', 'pink': '#d56199', 'purple': '#9141ac', 'slate': '#6f8396'}
@@ -461,12 +536,12 @@ def appearance(tokens, name, desktop, restore=False):
     Gio.Settings.sync()
 
 
-def refresh_apps(changed_paths=()):
+def refresh_apps(changed_paths=(), mode='dark'):
     """Application refreshes are best effort; their failures are visible in status."""
     hooks = [
         ('icons', ['/usr/bin/python3', NOCTALIA / 'yamis-colour.py']),
         ('kitty', ['/usr/bin/bash', '/usr/share/noctalia/assets/templates/kitty/apply.sh']),
-        ('codex', ['/usr/bin/python3', NOCTALIA / 'codex-appearance/sync.py', '--mode', 'dark']),
+        ('codex', ['/usr/bin/python3', NOCTALIA / 'codex-appearance/sync.py', '--mode', mode]),
     ]
     spicetify = HOME / '.spicetify/spicetify'
     if spicetify.exists():
@@ -496,12 +571,17 @@ def refresh_apps(changed_paths=()):
         digest = hashlib.sha256(inputs[name].read_bytes()).hexdigest()
         prior = previous.get(name, {})
         skip = prior.get('ok') and not prior.get('pending') and prior.get('sha256') == digest and inputs[name] not in changed_paths
+        if name == 'codex' and prior.get('mode') != mode:
+            skip = False
         if name == 'icons':
             from gi.repository import Gio
             selected = Gio.Settings.new(SCHEMA).get_string('icon-theme')
             marker = HOME / '.local/share/icons' / selected / '.noctalia-accent'
             expected = json.loads(inputs[name].read_text())['accent']
-            skip = marker.exists() and marker.read_text().strip() == expected
+            revision = marker.with_name('.noctalia-compat-revision')
+            expected_revision = load_module('oma_yamis_revision', NOCTALIA / 'yamis-colour.py').COMPAT_REVISION
+            skip = (marker.exists() and marker.read_text().strip() == expected
+                    and revision.exists() and revision.read_text().strip() == expected_revision)
         if name == 'spotify' and ((STATE / 'vanilla-suspended/applied.json').exists() or (STATE / 'spotify-needs-apply').exists()):
             skip = False
         if skip:
@@ -512,6 +592,8 @@ def refresh_apps(changed_paths=()):
             output = (process.stdout + process.stderr).strip()
             results[name] = {'ok': True, 'detail': output[-2500:], 'sha256': digest,
                              'pending': 'skipping extension install' in output or 'deferred until reopen' in output}
+            if name == 'codex':
+                results[name]['mode'] = mode
             if name == 'spotify':
                 (STATE / 'spotify-needs-apply').unlink(missing_ok=True)
         except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
@@ -558,6 +640,7 @@ def _apply_custom(name, desktop='gnome', restore=False):
             outputs, tokens, contrasts = stage_palette(name, Path(temporary), desktop)
             validate_css(Path(temporary), shell=desktop == 'gnome')
             extra = [HOME / f'.config/gtk-{version}.0/settings.ini' for version in (3, 4)]
+            extra += [HOME / '.config/gtk-4.0/gtk.css']
             # Helpers below update only application appearance; keep recovery copies private.
             extra += [HOME / '.codex/config.toml', HOME / '.config/kitty/kitty.conf',
                       HOME / '.config/btop/btop.conf', STATE / 'gnome.json']
@@ -575,10 +658,13 @@ def _apply_custom(name, desktop='gnome', restore=False):
                 changed_paths = {path for path, content in outputs.items() if atomic(path, content)}
                 changed = len(changed_paths)
                 appearance(tokens, name, desktop, restore)
+                if gtk_live_reload():
+                    changed_paths.add(HOME / '.config/gtk-4.0/gtk.css')
+                    changed = len(changed_paths)
             except Exception:
                 restore_snapshot(transaction)
                 raise
-            results = refresh_apps(changed_paths)
+            results = refresh_apps(changed_paths, mode=palette_mode(name))
             results.update(refresh_integrations(name, explicit=not restore))
             record = {'palette': name, 'desktop': desktop, 'changed_files': changed,
                       'minimum_contrast': min(contrasts.values()), 'hooks': results,
@@ -645,6 +731,9 @@ def restore_niri():
 
 
 def main():
+    if len(sys.argv) > 1 and sys.argv[1] == 'qt-run':
+        from qt_launch import main as qt_run
+        return qt_run(sys.argv[2:])
     if sys.argv[1:2] == ['integrations']:
         import integrations
         raise SystemExit(integrations.main(sys.argv[2:], types.SimpleNamespace(**globals())))
@@ -653,6 +742,7 @@ def main():
     sub.add_parser('list')
     sub.add_parser('status')
     sub.add_parser('integrations', help='Application setup, status, repair and restoration')
+    sub.add_parser('qt-run', help='Launch a native Qt app with GNOME-scoped Largo integration')
     sub.add_parser('pick')
     sub.add_parser('restore-gnome')
     sub.add_parser('restore-niri')

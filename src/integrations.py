@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import pwd
 import re
+import runpy
 import shutil
 import subprocess
 import tempfile
@@ -16,6 +17,7 @@ import time
 STATES = ('Ready', 'Not installed', 'Setup needed', 'Open app once', 'Restart required',
           'Close app and retry', 'Administrator setup required', 'Failed')
 VANILLA = ('Vanilla Gnome', 'Vanilla Gnome Dark')
+UNPLANNED = object()
 
 
 class Blocked(ValueError):
@@ -134,7 +136,20 @@ class Context:
 
     def config(self):
         path = self.home / '.config/project-largo/integrations.json'
-        return json.loads(path.read_text()) if path.exists() else {}
+        from runtime_capabilities import effective_config
+        raw = json.loads(path.read_text()) if path.exists() else {}
+        return effective_config(self.home, raw)
+
+    def app_module(self, name):
+        relative = 'gtk-apps.py' if name == 'gtk-apps' else 'application-themes/' + name + '.py'
+        path = self.sources / relative
+        if not path.is_file():
+            path = self.root.parent / 'assets/noctalia' / relative
+        return runpy.run_path(str(path))
+
+    def gtk_settings(self):
+        return self.app_module('gtk-apps')['settings_objects'](
+            installed=lambda commands: any(self.native(command) for command in commands))
 
     def started_after(self, names, timestamp):
         processes = self.processes(names)
@@ -157,22 +172,39 @@ class Transaction:
     def __init__(self, context, key, guard=lambda: None):
         self.context, self.guard = context, guard
         self.directory = context.state / 'operations' / str(time.time_ns())
-        self.key, self.records, self.trees = key, [], []
+        self.key, self.records, self.trees, self.settings = key, [], [], []
         self.previous_enrollment = context.registry().get(key)
 
     def save(self, status='pending'):
         self.directory.mkdir(parents=True, exist_ok=True, mode=0o700)
         self.directory.chmod(0o700)
         atomic(self.directory / 'manifest.json', json_bytes(
-            {'key': self.key, 'status': status, 'files': self.records, 'trees': self.trees,
+            {'key': self.key, 'status': status, 'files': self.records, 'trees': self.trees, 'settings': self.settings,
              'app': getattr(self, 'app', None), 'target': getattr(self, 'target', None),
-             'previous_enrollment': self.previous_enrollment}))
+              'previous_enrollment': self.previous_enrollment}))
 
-    def write(self, path, content, kind='file', mode=None):
+    def setting(self, name, key, value, *, expected=UNPLANNED):
+        obj = self.context.gtk_settings()[name]
+        before = setting_value(obj, key)
+        if expected is not UNPLANNED and before != expected:
+            raise ValueError('Application setting changed since planning')
+        if before == value:
+            return False
+        self.guard()
+        self.settings.append(dict(name=name, key=key, before=before, after=value))
+        self.save()
+        if setting_value(obj, key) != before:
+            raise ValueError('Application setting changed during enrollment')
+        set_setting(obj, key, value)
+        return True
+
+    def write(self, path, content, kind='file', mode=None, *, expected=UNPLANNED):
         path = Path(path)
         if path.is_symlink():
             raise ValueError('Review symlink before enrollment: ' + str(path))
         before = read(path)
+        if expected is not UNPLANNED and before != expected:
+            raise ValueError('Configuration changed since planning: ' + str(path))
         if before == content:
             return False
         self.guard()
@@ -232,11 +264,19 @@ class Transaction:
                     atomic(self.directory / (record['backup'] + '.after'), value)
         for tree in self.trees:
             tree['after'] = tree_digest(Path(tree['path']))
-        if self.records or self.trees:
+        if self.records or self.trees or self.settings:
             self.save(status)
 
     def rollback(self):
         self.guard()
+        for record in reversed(self.settings):
+            obj = self.context.gtk_settings()[record['name']]
+            current = setting_value(obj, record['key'])
+            if current == record['before']:
+                continue
+            if current != record['after']:
+                raise ValueError('Concurrent application setting prevents rollback')
+            set_setting(obj, record['key'], record['before'])
         for record in reversed(self.records):
             path = Path(record['path'])
             current = read(path)
@@ -284,6 +324,22 @@ def result(app, target, state, detail, **extra):
     return dict(app=app, target=target, state=state, detail=detail, **extra)
 
 
+def setting_value(obj, key):
+    value = obj.get_user_value(key)
+    return value.print_(True) if value is not None else None
+
+
+def set_setting(obj, key, value):
+    from gi.repository import Gio, GLib
+    if value is None:
+        obj.reset(key)
+    elif not obj.set_value(key, GLib.Variant.parse(None, value, None, None)):
+        raise ValueError('Application setting is not writable: ' + key)
+    Gio.Settings.sync()
+    if setting_value(obj, key) != value:
+        raise ValueError('Application setting did not verify: ' + key)
+
+
 def execute(context, action='status', app=None, dry_run=False, artifacts=None, palette=None, enrolled_only=False, skip_apps=()):
     """Shared UI/CLI/apply entry. Status never writes or invokes unopkg."""
     from integration_apps import adapters
@@ -294,6 +350,7 @@ def execute(context, action='status', app=None, dry_run=False, artifacts=None, p
         # Normal palette application publishes canonical files before calling us.
         if action == 'apply':
             artifacts = None
+    context._operation_artifacts = artifacts
     results = []
     selected = adapters(context, app)
     for adapter in selected:
@@ -318,7 +375,9 @@ def execute(context, action='status', app=None, dry_run=False, artifacts=None, p
                     and adapter.activation_ready(target))
                 if action == 'status' and outcome['state'] == 'Close app and retry' and restarted:
                     outcome.update(state='Ready', detail='Owned hooks and current assets verified; a fresh application process was observed after publication.')
-                if action == 'apply' and outcome['state'] == 'Close app and retry':
+                if (outcome['state'] == 'Close app and retry' and
+                        (action == 'apply' or (action in ('setup', 'repair') and not dry_run
+                                              and adapter.existing_hooks(target)))):
                     # Only already-imported generated CSS is safe to replace while
                     # a client runs. Never touch settings, session or extension data.
                     safe = adapter.running_outputs(target, palette)
@@ -350,7 +409,7 @@ def execute(context, action='status', app=None, dry_run=False, artifacts=None, p
                         adapter.enroll(target, tx, artifacts, palette)
                     tx.finish()
                     previous = registry.get(target['key'], {})
-                    changed = bool(tx.records or tx.trees)
+                    changed = bool(tx.records or tx.trees or tx.settings)
                     registry[target['key']] = dict(previous, app=adapter.name, target=target, palette=palette,
                         changed_at=time.time() if changed else previous.get('changed_at', 0),
                         pending_restart=adapter.restart_required and (changed or previous.get('pending_restart', False)),
@@ -370,7 +429,7 @@ def execute(context, action='status', app=None, dry_run=False, artifacts=None, p
                     outcome['operation'] = tx.directory.name
                 results.append(outcome)
             except Blocked as error:
-                if tx.records or tx.trees:
+                if tx.records or tx.trees or tx.settings:
                     # A process may have started mid-operation. Never restore into it.
                     tx.finish('blocked')
                 results.append(result(adapter.name, target['key'], error.state, error.detail,
@@ -379,7 +438,7 @@ def execute(context, action='status', app=None, dry_run=False, artifacts=None, p
                 detail = str(error)
                 if getattr(error, 'stderr', None):
                     detail += ': ' + str(error.stderr)[-2000:]
-                if tx.records or tx.trees:
+                if tx.records or tx.trees or tx.settings:
                     try:
                         tx.guard()
                         tx.finish('failed')
@@ -394,7 +453,7 @@ def execute(context, action='status', app=None, dry_run=False, artifacts=None, p
 
 
 def restore(context, operation):
-    from integration_apps import adapters, restore_session, restore_office_scheme
+    from integration_apps import adapters, restore_session, restore_office_scheme, restore_zed
     if not operation.isdecimal():
         raise ValueError('Invalid operation identifier')
     directory = context.state / 'operations' / operation
@@ -404,7 +463,9 @@ def restore(context, operation):
     entry = context.registry().get(manifest['key']) or dict(app=manifest.get('app'), target=manifest.get('target'))
     if not entry.get('target'):
         raise ValueError('Enrollment record missing; review retained backup before restoring')
-    adapter = next(a for a in adapters(context) if a.name == entry['app'])
+    # Explicit selection also permits recovery after an advanced capability was
+    # disabled; undoing a retained journal must not require opting back in.
+    adapter = adapters(context, entry['app'])[0]
     target = entry['target']
     with adapter.profile_lock(target):
         adapter.guard(target)
@@ -427,6 +488,11 @@ def restore(context, operation):
                 value = restore_session(before, after, current)
             elif record['kind'] == 'office-scheme':
                 value = restore_office_scheme(before, after, current)
+            elif record['kind'] == 'zed-jsonc':
+                value = restore_zed(context, before, after, current)
+            elif record['kind'] == 'qt-ini':
+                from qt_support import restore_ini
+                value = restore_ini(before, after, current)
             elif record['kind'] == 'text' and all(v is not None for v in (before, after, current)):
                 with tempfile.TemporaryDirectory(prefix='largo-restore-') as temporary:
                     paths = [Path(temporary) / name for name in ('current', 'after', 'before')]
@@ -443,11 +509,25 @@ def restore(context, operation):
         for tree in manifest['trees']:
             if tree_digest(Path(tree['path'])) != tree['after']:
                 raise ValueError('Extension storage changed; preserving ' + tree['path'])
+        setting_updates = []
+        objects = context.gtk_settings() if manifest.get('settings') else {}
+        for record in reversed(manifest.get('settings', [])):
+            obj = objects.get(record['name'])
+            if obj is None:
+                raise ValueError('Application/profile no longer available; preserving setting journal')
+            current = setting_value(obj, record['key'])
+            if current not in (record['before'], record['after']):
+                raise ValueError('Later application setting prevents restoration: ' + record['name'])
+            setting_updates.append((obj, record, current))
         for record, current, value in updates.values():
             adapter.guard(target)
             if read(record['path']) != current:
                 raise ValueError('Concurrent edit during restoration')
             atomic(record['path'], value, record['mode'])
+        for obj, record, current in setting_updates:
+            if setting_value(obj, record['key']) != current:
+                raise ValueError('Concurrent application setting during restoration')
+            set_setting(obj, record['key'], record['before'])
         for tree in reversed(manifest['trees']):
             path = Path(tree['path'])
             if path.exists():
@@ -470,7 +550,9 @@ def main(argv, engine):
     commands = parser.add_subparsers(dest='action', required=True)
     for name in ('status', 'setup', 'repair'):
         command = commands.add_parser(name)
-        command.add_argument('--app', choices=('libreoffice', 'zen', 'obsidian', 'zotero', 'gdm'))
+        command.add_argument('--app', choices=('libreoffice', 'zen', 'obsidian', 'zotero', 'gdm',
+                                              'zed', 'ptyxis', 'text-editor', 'gtk-support', 'gnome-launchers', 'qt5', 'qt6',
+                                              'wordcraft', 'opencode-desktop'))
         command.add_argument('--json', action='store_true')
         if name != 'status':
             command.add_argument('--dry-run', action='store_true')
@@ -578,7 +660,8 @@ def dispatch(args, context, engine):
                 artifacts, tokens = engine.stage_integrations(palette, Path(temporary))
                 # Snapshot only renderer artifacts, not user/profile configurations.
                 keep = ('zen-userChrome.css', 'zen-userContent.css', 'obsidian.css', 'zotero.css',
-                        'zotero-pdf-theme.json', 'tokens.json', 'Theme_Colors.xcu', 'gtk.css', 'gtk-dark.css')
+                        'zotero-pdf-theme.json', 'tokens.json', 'Theme_Colors.xcu', 'gtk.css', 'gtk-dark.css',
+                        'ptyxis.palette', 'gtksource.xml', 'zed-terminal.json')
                 artifacts = {p: value for p, value in artifacts.items() if p.name in keep}
                 atomic(context.state / 'artifacts.json', json_bytes({str(p): v.hex() for p, v in artifacts.items()}))
                 artifacts['tokens'] = tokens

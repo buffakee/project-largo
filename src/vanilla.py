@@ -26,13 +26,20 @@ def active():
 
 
 def setting(text, key, value, section=None):
+    if section:
+        # Only own this section's key; retain comments and identically named keys elsewhere.
+        match = re.search(r'(?m)^\[' + re.escape(section) + r'\][^\n]*\n?', text)
+        if match is None:
+            return text + ('\n' if text and not text.endswith('\n') else '') + f'[{section}]\n{key}={value}\n'
+        following = re.search(r'(?m)^\[', text[match.end():])
+        end = match.end() + following.start() if following else len(text)
+        body = setting(text[match.end():end], key, value)
+        header = text[:match.end()]
+        return header + ('' if header.endswith('\n') else '\n') + body + text[end:]
     pattern = r'(?m)^' + re.escape(key) + r'\s*=.*$'
     updated, count = re.subn(pattern, lambda _: key + '=' + value, text)
     if not count:
-        if section:
-            updated = updated.replace('[' + section + ']', '[' + section + ']\n' + key + '=' + value, 1)
-        else:
-            updated = key + '=' + value + '\n' + updated
+        updated = key + '=' + value + '\n' + updated
     return updated
 
 
@@ -62,11 +69,11 @@ def plan(e, directory, dark=False):
                            'gtk-font-name': Gio.Settings.new(e.SCHEMA).get_default_value('font-name').unpack()}.items():
             text = setting(text, key, value, 'Settings')
         outputs[path] = text.encode()
-    for version in (5, 6):
-        path = e.HOME / f'.config/qt{version}ct/qt{version}ct.conf'
-        if path.exists():
-            outputs[path] = setting(path.read_text(), 'custom_palette', 'false', 'Appearance').encode()
-    # Application profiles are suspended by guarded, independently recoverable adapters.
+    # Qt appearance belongs to the maintained adapters. Their neutral Fusion
+    # light/dark palettes are journaled independently, like other enrolled apps.
+    # Application profiles (including Zed) and native GTK content settings are
+    # suspended by refresh_integrations below, with independent per-app journals.
+    # Do not put their settings in this global file-only suspension plan.
     tui = e.HOME / '.config/opencode/tui.json'
     if tui.exists():
         data = json.loads(tui.read_text())
@@ -202,8 +209,8 @@ def apply_default(e, restore=False, name=NAME):
         suspended = e.STATE / 'vanilla-suspended'
         already_suspended = (suspended / 'applied.json').exists()
         transaction = e.STATE / 'transactions' / str(time.time_ns())
-        extra = [e.STATE / 'gnome.json']
-        e.snapshot(e.INSTALL / 'application-before', list(outputs))
+        extra = [e.STATE / 'gnome.json', e.HOME / '.config/gtk-4.0/gtk.css']
+        e.snapshot(e.INSTALL / 'application-before', list(outputs) + extra)
         e.snapshot(suspended, list(outputs))
         e.snapshot(transaction, list(outputs) + extra)
         try:
@@ -221,6 +228,8 @@ def apply_default(e, restore=False, name=NAME):
                     settings['org.gnome.desktop.background'].reset(key)
             Gio.Settings.sync()
             assert cursor_before == [cursor.get_value(key).unpack() for key in ('cursor-theme', 'cursor-size')]
+            if e.gtk_live_reload():
+                changed.add(e.HOME / '.config/gtk-4.0/gtk.css')
         except Exception:
             e.restore_snapshot(transaction)
             if not already_suspended:

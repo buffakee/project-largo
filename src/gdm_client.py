@@ -14,6 +14,14 @@ def request(context, palette, artifacts):
                 light=palette == VANILLA[0])
     image = None
     if palette not in VANILLA:
+        # Resolve by known filename rather than allowing an identity to be a path.
+        palettes = {p.stem: p for p in (context.home / '.config/noctalia/palettes').glob('oma *.json')}
+        if palette not in palettes:
+            raise Blocked('Setup needed', 'GDM palette definition is missing: ' + palette)
+        mode = json.loads(read(palettes[palette])).get('_mode', 'dark')
+        if mode not in ('dark', 'light'):
+            raise ValueError('Unsupported palette mode: ' + str(mode))
+        data['light'] = mode == 'light'
         # Consume renderer artifacts; adapters never invoke a rendering backend.
         tokens = artifacts.get('tokens')
         if tokens is None:
@@ -25,7 +33,8 @@ def request(context, palette, artifacts):
         data['tokens'] = tokens
         from gi.repository import Gio
         background = Gio.Settings.new('org.gnome.desktop.background')
-        uri = background.get_string('picture-uri-dark') or background.get_string('picture-uri')
+        uri = background.get_string('picture-uri') if data['light'] else (
+            background.get_string('picture-uri-dark') or background.get_string('picture-uri'))
         if urlparse(uri).scheme == 'file' and urlparse(uri).netloc in ('', 'localhost'):
             wallpaper = Path(unquote(urlparse(uri).path))
             if wallpaper.is_file():
@@ -37,7 +46,11 @@ def request(context, palette, artifacts):
                     source = source.convert('RGB')
                     source.thumbnail((3840, 2560))
                     stream = io.BytesIO()
-                    ImageEnhance.Brightness(source).enhance(0.45).save(stream, format='PNG')
+                    if data['light']:
+                        source = Image.blend(source, Image.new('RGB', source.size, tokens['surface']), 0.8)
+                    else:
+                        source = ImageEnhance.Brightness(source).enhance(0.45)
+                    source.save(stream, format='PNG')
                 image = stream.getvalue()
                 data['wallpaper'] = hashlib.sha256(image).hexdigest()
     return data, image

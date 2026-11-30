@@ -46,15 +46,20 @@ def atomic(path, data, mode=0o644):
 
 
 def validate(request):
+    if not isinstance(request, dict):
+        raise ValueError('Invalid GDM request')
     if request.get('version') != 1 or type(request.get('vanilla')) is not bool or type(request.get('light', False)) is not bool:
         raise ValueError('Invalid GDM request')
     if not isinstance(request.get('palette'), str) or len(request['palette']) > 128:
         raise ValueError('Invalid palette identity')
     if not request['vanilla']:
+        if not isinstance(request.get('tokens'), dict):
+            raise ValueError('Invalid GDM tokens')
         for key in KEYS:
-            if not re.fullmatch(r'#[0-9a-fA-F]{6}', request.get('tokens', {}).get(key, '')):
+            value = request['tokens'].get(key)
+            if not isinstance(value, str) or not re.fullmatch(r'#[0-9a-fA-F]{6}', value):
                 raise ValueError('Invalid GDM token: ' + key)
-    if 'wallpaper' in request and not re.fullmatch(r'[0-9a-f]{64}', request['wallpaper']):
+    if 'wallpaper' in request and (not isinstance(request['wallpaper'], str) or not re.fullmatch(r'[0-9a-f]{64}', request['wallpaper'])):
         raise ValueError('Invalid wallpaper identifier')
 
 
@@ -121,11 +126,16 @@ def render(request, directory, image=None):
     custom = not request['vanilla'] and bool(re.search(r'\b50\.', version))
     for variant in ('dark', 'light'):
         stock_variant = ('light' if request.get('light') else 'dark') if request['vanilla'] else variant
+        if custom:
+            # css() maps dark stock shades to semantic roles. Light stock has
+            # inverted shades; mapping it would turn dark ink into backgrounds.
+            # Palette tokens already encode the validated custom light/dark mode.
+            stock_variant = 'dark'
         stock = command('/usr/bin/gresource', 'extract', RESOURCE, f'/org/gnome/shell/theme/gnome-shell-{stock_variant}.css')
         (directory / f'gnome-shell-{variant}.css').write_text(css(request['tokens'], stock, image is not None) if custom else stock)
     if custom and image is not None:
         (directory / 'largo-wallpaper.png').write_bytes(image)
-    status = {k: request.get(k) for k in ('palette', 'desktop', 'vanilla', 'wallpaper')}
+    status = {k: request.get(k) for k in ('palette', 'desktop', 'vanilla', 'light', 'wallpaper')}
     status['request_sha256'] = hashlib.sha256(json.dumps(request, sort_keys=True).encode()).hexdigest()
     (directory / 'status.json').write_text(json.dumps(status) + '\n')
 

@@ -1,0 +1,47 @@
+{
+  "schema": 1,
+  "payloads": {
+    "opencode/archive.py": "c6be3d9d9e9cca9f6067da162d1439a26b6b3e82d1e134bb8ff9bdae41d306f3",
+    "gtk4/gtk4-user-css-live-reload.patch": "f420557a1c1e5973f16c7fc54b11d39daf998010f93c1e34f318253b83d43c69",
+    "wordcraft/wordcraft-v0.11.0-largo.patch": "5450fb8a1a15cebf3f31b345289e423ee3017f41a5d15890c1d60906e2a089ba",
+    "opencode/main-hook.js": "f9f2d51009d83299ef5b7a14753e0959d2b50b45760eeb55e9ca1c9467425d98",
+    "opencode/preload-hook.js": "306bf4c9e80c9a1f5d3d82102aa6a2fd05ba57ecdd6c05d67205269499d048ec",
+    "opencode/renderer-hook.js": "642e5fd19db49d6d50409d178de5375a547cac329c424b1a9f9c683f533806e2"
+  },
+  "recipes": {
+    "gtk4": {
+      "version": "4.22.5",
+      "input_kind": "source tarball",
+      "source_url": "https://download.gnome.org/sources/gtk/4.22/gtk-4.22.5.tar.xz",
+      "source_sha256": "7fd725deb2cb3f8dc218ad862c5056ff8548f49d3b0e4081796e444c22d19686",
+      "fedora_spec_sha256": "6dc5104b9161d2fd8848fc2e8a33f6ee11f0236527af5c08a2f2f44b0e11a881",
+      "automatic_install": false,
+      "capability": null
+    },
+    "wordcraft": {
+      "version": "0.11.0",
+      "input_kind": "pristine source checkout",
+      "source_url": "https://github.com/storytold/wordcraft",
+      "commit": "e31f2f06a5f8004ceaa88f68c00b47908e321aa4",
+      "lock_sha256": "37fc8db01591a1bfaf27e655d58fa5370ece7d1a8749109dede4bb7f92ddf3cc",
+      "preimage_git_blobs": {
+        "crates/render/src/lib.rs": "78b5ff1107344c66d52b3e502c9a3fec46a6e3ca",
+        "crates/ui-egui/src/canvas.rs": "bb610baafa2ff76fc04ee8520edcbd05451b0ff4",
+        "crates/ui-egui/src/lib.rs": "ccddf1d230c8e0e4f910144677cab8dda3815e1f",
+        "crates/ui-egui/src/theme.rs": "abd8af3572bbf8957c4ff1f0c5bf45796e9b0899"
+      },
+      "automatic_install": false,
+      "capability": "wordcraft"
+    },
+    "opencode-desktop": {
+      "version": "1.19.4",
+      "input_kind": "Linux x86_64 application directory",
+      "source_sha256": {
+        "resources/app.asar": "509f014589de510a6262ac1fa0615e81fcdf877b824ec446be446f6210090650",
+        "ai.opencode.desktop": "008c5cf72df686019c818d2cb0570df8137b49aa5dae64dcf017ea2656c5b7ac"
+      },
+      "automatic_install": false,
+      "capability": "opencode-desktop"
+    }
+  }
+}

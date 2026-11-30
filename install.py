@@ -1,9 +1,13 @@
 #!/usr/bin/python3
 """Install the current Project Largo snapshot into the calling user's home."""
 import argparse
+import fcntl
+import functools
 import hashlib
 import json
 import os
+import re
+import shutil
 from pathlib import Path
 import tempfile
 import sys
@@ -20,6 +24,61 @@ def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
+GTK4_MARKER = re.compile(rb'(?m)^/\* Project Largo GTK4 live reload: [0-9]+ \*/\r?\n?')
+
+
+def gtk4_entry(record):
+    # Destination is retained separately when the entry was already a symlink.
+    entry = HOME / '.config/gtk-4.0/gtk.css'
+    if 'destination' in record:
+        return record['destination'] == str(entry)
+    # Older manifests recorded only the resolved target of an entry symlink.
+    return record['path'] == str(entry) or (entry.is_symlink() and record['path'] == str(entry.resolve()))
+
+
+def check_owned(records, operation):
+    """Read-only preflight, including records no longer present in the new kit."""
+    for record in records:
+        path = Path(record['path'])
+        destination = Path(record.get('destination', record['path']))
+        if destination.resolve() != path:
+            raise SystemExit('Installed file target changed; preserve/review it before ' + operation + ': ' + str(destination))
+        if not path.exists() and operation == 'uninstalling':
+            continue
+        if path.is_file():
+            data = path.read_bytes()
+            if digest(data) == record['installed_sha256']:
+                continue
+            if gtk4_entry(record):
+                normalized, count = GTK4_MARKER.subn(b'', data)
+                expected = record.get('gtk4_body_sha256', record['installed_sha256'])
+                if digest(normalized) == expected:
+                    continue
+                # commit() adds a newline to an unterminated original entry.
+                if count and normalized.endswith(b'\n') and digest(normalized[:-1]) == expected:
+                    continue
+        raise SystemExit('Installed file changed; preserve/review it before ' + operation + ': ' + str(path))
+
+
+def provenance(files):
+    sources = {}
+    for directory in ('src', 'assets', 'bin', 'desktop'):
+        for path in sorted((ROOT / directory).rglob('*')):
+            if path.is_file() and '__pycache__' not in path.parts and path.suffix != '.pyc':
+                sources[str(path.relative_to(ROOT))] = digest(path.read_bytes())
+    for name in ('install.py', 'VERSION', 'SOURCE_ORIGINS.json', 'UPSTREAM_SNAPSHOT.json'):
+        path = ROOT / name
+        if path.is_file():
+            sources[name] = digest(path.read_bytes())
+    result = {'schema_version': 1, 'version': (ROOT / 'VERSION').read_text().strip(),
+              'source_sha256': digest(json.dumps(sources, sort_keys=True).encode()),
+              'sources': sources, 'planned_files': len(files)}
+    package = ROOT / 'package.json'
+    if package.is_file():
+        result['package'] = json.loads(package.read_text())
+    return result
+
+
 def plan(home=HOME):
     files = {}
     for source_dir, destination in (
@@ -30,7 +89,8 @@ def plan(home=HOME):
         for source in sorted(source_dir.rglob('*')):
             if source.is_file() and '__pycache__' not in source.parts and source.suffix != '.pyc':
                 files[destination / source.relative_to(source_dir)] = (source.read_bytes(), 0o644)
-    launcher = (ROOT / 'bin/project-largo').read_bytes()
+    packaged = (ROOT / 'package.json').is_file()
+    launcher = (ROOT / ('packaging/rpm-user-launcher' if packaged else 'bin/project-largo')).read_bytes()
     for name in ('project-largo', 'oma-theme'):
         files[home / '.local/bin' / name] = (launcher, 0o755)
     # Keep existing technical IDs so upgrades do not duplicate launchers or memory.
@@ -40,6 +100,10 @@ def plan(home=HOME):
         ('oma-wallpaper-memory.service.in', '.config/systemd/user/oma-wallpaper-memory.service'),
     ):
         text = (ROOT / 'desktop' / template).read_text().replace('@HOME@', str(home))
+        if packaged and destination.endswith('.desktop'):
+            text += '\nTryExec=/usr/bin/project-largo\n'
+        if packaged and destination.endswith('.service'):
+            text = text.replace('[Unit]\n', '[Unit]\nConditionPathExists=/usr/share/project-largo/package.json\n', 1)
         files[home / destination] = (text.encode(), 0o644)
     for version in (3, 4):
         path = home / f'.config/gtk-{version}.0/gtk.css'
@@ -51,8 +115,13 @@ def plan(home=HOME):
     return files
 
 
-def write(path, data, mode):
+UNCHECKED = object()
+
+
+def write(path, data, mode, *, expected=UNCHECKED, destination=None):
     if path.is_symlink():
+        if expected is not UNCHECKED:
+            raise SystemExit('Installer transaction target became a symlink: ' + str(path))
         path = path.resolve(strict=True)
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, name = tempfile.mkstemp(prefix='.' + path.name, dir=path.parent)
@@ -60,42 +129,210 @@ def write(path, data, mode):
         os.fchmod(fd, mode)
         with os.fdopen(fd, 'wb') as stream:
             stream.write(data)
+            stream.flush()
+            os.fsync(stream.fileno())
+        if expected is not UNCHECKED:
+            if ((destination is not None and destination.resolve() != path)
+                    or file_state(path) != expected):
+                raise SystemExit('File changed before installer replacement: ' + str(path))
         os.replace(name, path)
+        sync_directory(path.parent)
     finally:
         Path(name).unlink(missing_ok=True)
 
 
-def install(dry_run=False):
+def sync_directory(path):
+    fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def file_state(path):
+    if path.is_symlink():
+        raise SystemExit('Installer transaction target became a symlink: ' + str(path))
+    if not path.exists():
+        return None
+    return {'sha256': digest(path.read_bytes()), 'mode': path.stat().st_mode & 0o777}
+
+
+def retire_transaction(directory):
+    # Atomic retirement also makes interruption during cleanup harmless.
+    retired = Path(tempfile.mkdtemp(prefix='completed-', dir=BACKUP))
+    retired.rmdir()
+    directory.rename(retired)
+    sync_directory(BACKUP)
+    shutil.rmtree(retired)
+
+
+def recover_transaction(dry_run=False):
+    directory = BACKUP / 'transaction'
+    if not directory.exists():
+        return
+    if dry_run:
+        raise SystemExit('Interrupted installer transaction found; rerun install or uninstall to recover it first.')
+    journal = directory / 'journal.json'
+    if not journal.exists():
+        # Preparation never publishes until the complete journal is durable.
+        retire_transaction(directory)
+        return
+    entries = json.loads(journal.read_text())
+    progress = directory / 'progress.json'
+    attempted = json.loads(progress.read_text()) if progress.exists() else -1
+
+    def validate(i, entry):
+        path = Path(entry['path'])
+        if Path(entry['destination']).resolve() != path:
+            raise SystemExit('Transaction recovery blocked by changed target: ' + entry['destination'])
+        current = file_state(path)
+        allowed = [entry['before']]
+        if i <= attempted:
+            allowed.append(entry['after'])
+        if current not in allowed:
+            raise SystemExit('Transaction recovery blocked by concurrent edit; preserve/review file and retry: ' + str(path))
+        return current
+
+    # Refuse before rollback writes if any file has an unrecognized edit.
+    for i, entry in enumerate(entries):
+        validate(i, entry)
+        if entry['before'] is not None:
+            data = (directory / str(i)).read_bytes()
+            if digest(data) != entry['before']['sha256']:
+                raise SystemExit('Installer transaction backup checksum mismatch: ' + str(i))
+    for i in range(attempted, -1, -1):
+        entry = entries[i]
+        if validate(i, entry) == entry['before']:
+            continue
+        path = Path(entry['path'])
+        if entry['before'] is None:
+            path.unlink()
+            sync_directory(path.parent)
+        else:
+            write(path, (directory / str(i)).read_bytes(), entry['before']['mode'],
+                  expected=entry['after'], destination=Path(entry['destination']))
+    retire_transaction(directory)
+    print('Recovered interrupted installer publication; previous installation restored.')
+
+
+def publish_transaction(files, committed=()):
+    directory = BACKUP / 'transaction'
+    directory.mkdir(mode=0o700)
+    sync_directory(BACKUP)
+    entries = []
+    try:
+        for i, (destination, (data, mode)) in enumerate(files.items()):
+            path = destination.resolve()
+            before = file_state(path)
+            if before is not None:
+                original = path.read_bytes()
+                if digest(original) != before['sha256']:
+                    raise SystemExit('File changed during transaction preparation: ' + str(path))
+                write(directory / str(i), original, 0o600)
+            entries.append({'path': str(path), 'destination': str(destination), 'before': before,
+                            'after': {'sha256': digest(data), 'mode': mode}})
+        write(directory / 'journal.json', json.dumps(entries).encode(), 0o600)
+        check_owned(committed, 'reinstalling')
+        for i, ((destination, (data, mode)), entry) in enumerate(zip(files.items(), entries)):
+            path = Path(entry['path'])
+            if destination.resolve() != path or file_state(path) != entry['before']:
+                raise SystemExit('File changed during installer publication: ' + str(destination))
+            # Persist intent before publication: recovery accepts old OR new bytes.
+            write(directory / 'progress.json', json.dumps(i).encode(), 0o600)
+            write(path, data, mode, expected=entry['before'], destination=destination)
+        # Recheck every published file before treating the manifest as committed.
+        for entry in entries:
+            if Path(entry['destination']).resolve() != Path(entry['path']) or file_state(Path(entry['path'])) != entry['after']:
+                raise SystemExit('File changed before installer commit: ' + entry['destination'])
+        retire_transaction(directory)
+    except (Exception, SystemExit):
+        recover_transaction()
+        raise
+
+
+def installer_lock(function):
+    @functools.wraps(function)
+    def locked(*args, **kwargs):
+        # Lock an existing directory: refusal/dry-run need not create a lock file.
+        fd = os.open(HOME, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                raise SystemExit('Another installer operation is running for this home.')
+            return function(*args, **kwargs)
+        finally:
+            os.close(fd)
+    return locked
+
+
+@installer_lock
+def install(dry_run=False, migrate_local=False, only_changed=False):
+    recover_transaction(dry_run)
+    manifest = BACKUP / 'files.json'
+    records = json.loads(manifest.read_text()) if manifest.exists() else []
+    committed = json.loads(json.dumps(records))
+    check_owned(records, 'reinstalling')
     files = plan()
+    if migrate_local:
+        # A pre-installer installation already owns the user's appearance.
+        # Adopt its selections rather than repeating fresh-install defaults.
+        from gi.repository import Gio
+        obj = Gio.Settings.new(appearance.SCHEMA)
+        state = HOME / '.local/state/oma-theme/appearance-install.json'
+        if not state.exists():
+            record = {'version': 1,
+                      'settings': {key: obj.get_user_value(key).print_(True)
+                                   if obj.get_user_value(key) is not None else None
+                                   for key in ('cursor-theme', 'icon-theme')},
+                      'gtk': {str(v): {key: appearance.ini_value(
+                          (HOME / f'.config/gtk-{v}.0/settings.ini').read_text()
+                          if (HOME / f'.config/gtk-{v}.0/settings.ini').exists() else '', key)
+                          for key in ('gtk-cursor-theme-name', 'gtk-icon-theme-name')}
+                          for v in (3, 4)}}
+            files[state] = ((json.dumps(record, indent=2) + '\n').encode(), 0o600)
     if dry_run:
         print(f'Project Largo: {len(files)} source/configuration files would be installed under {HOME}')
         print('No files, GNOME settings, services or application profiles were changed.')
         return
+    source_record = provenance(files)
     BACKUP.mkdir(parents=True, exist_ok=True, mode=0o700)
     BACKUP.chmod(0o700)
-    manifest = BACKUP / 'files.json'
-    records = json.loads(manifest.read_text()) if manifest.exists() else []
     known = {record['path']: record for record in records}
+    publication = {}
     # Capture every previous file before publishing any installation files.
     for path, (data, mode) in files.items():
-        target = path.resolve(strict=True) if path.is_symlink() else path
+        target = path.resolve()
         if str(target) not in known:
             record = {'path': str(target), 'exists': target.is_file(), 'file': str(len(records)),
                       'mode': target.stat().st_mode & 0o777 if target.exists() else mode}
             if record['exists']:
-                write(BACKUP / record['file'], target.read_bytes(), 0o600)
+                publication[BACKUP / record['file']] = (target.read_bytes(), 0o600)
             records.append(record)
             known[str(target)] = record
         known[str(target)]['installed_sha256'] = digest(data)
-    write(manifest, (json.dumps(records, indent=2) + '\n').encode(), 0o600)
+        known[str(target)]['destination'] = str(path)
+        if gtk4_entry(known[str(target)]):
+            known[str(target)]['gtk4_body_sha256'] = digest(GTK4_MARKER.sub(b'', data))
     # These are mutable runtime outputs, not installer-owned source files.
     # Seed absent outputs before publishing their imports; never replace a palette.
     for version in (3, 4):
         css = HOME / f'.config/gtk-{version}.0/noctalia.css'
         if not css.exists():
-            write(css, b'/* Project Largo colors are generated when a custom palette is applied. */\n', 0o644)
-    for path, (data, mode) in files.items():
-        write(path, data, mode)
+            publication[css] = (b'/* Project Largo colors are generated when a custom palette is applied. */\n', 0o644)
+    publication.update(files)
+    publication[BACKUP / 'provenance.json'] = ((json.dumps(source_record, indent=2) + '\n').encode(), 0o600)
+    # The committed ownership record is published last and itself rollback-protected.
+    publication[manifest] = ((json.dumps(records, indent=2) + '\n').encode(), 0o600)
+    if only_changed:
+        # Package upgrades need not republish thousands of unchanged icon files.
+        # Ownership preflight and transaction checks still cover existing records.
+        publication = {path: (data, mode) for path, (data, mode) in publication.items()
+                       if file_state(path.resolve()) != {'sha256': digest(data), 'mode': mode}}
+        if not publication:
+            print('Project Largo user deployment already matches this package.')
+            return
+    publish_transaction(publication, committed)
     enrolled = appearance.setup(HOME, write)
     print('Installed Project Largo, associated wallpapers, Bibata Modern Ice and YAMIS icons.')
     print('Selected Bibata/YAMIS for initial appearance setup.' if enrolled else 'Existing appearance enrollment retained; selections preserved.')
@@ -107,7 +344,9 @@ def install(dry_run=False):
     print('Installer rollback manifest:', manifest)
 
 
+@installer_lock
 def uninstall():
+    recover_transaction()
     manifest = BACKUP / 'files.json'
     if not manifest.is_file():
         raise SystemExit('No Project Largo installation manifest found.')
@@ -116,10 +355,7 @@ def uninstall():
         raise SystemExit('Apply Vanilla Gnome first, then disable the wallpaper service before uninstalling. See README.')
     records = json.loads(manifest.read_text())
     # Source edits should not be silently discarded during removal.
-    for record in records:
-        path = Path(record['path'])
-        if path.exists() and digest(path.read_bytes()) != record['installed_sha256']:
-            raise SystemExit('Installed file changed; preserve/review it before uninstalling: ' + str(path))
+    check_owned(records, 'uninstalling')
     appearance.restore_setup(HOME, write)
     for record in reversed(records):
         path = Path(record['path'])
@@ -127,6 +363,8 @@ def uninstall():
             write(path, (BACKUP / record['file']).read_bytes(), record['mode'])
         else:
             path.unlink(missing_ok=True)
+    # Retire ownership after restoration so a later fresh install captures a new baseline.
+    manifest.unlink()
     print('Restored installer-owned files. Runtime memories and recovery snapshots remain under ~/.local/state/oma-theme.')
     print('Run systemctl --user daemon-reload after removal.')
 
@@ -136,10 +374,14 @@ def main():
     group = parser.add_mutually_exclusive_group()
     group.add_argument('--dry-run', action='store_true')
     group.add_argument('--uninstall', action='store_true')
+    parser.add_argument('--migrate-local', action='store_true',
+                        help='Adopt an existing local Largo installation without resetting appearance selections')
     args = parser.parse_args()
     if os.geteuid() == 0:
         raise SystemExit('Run as your desktop user, without sudo.')
-    uninstall() if args.uninstall else install(args.dry_run)
+    if args.uninstall and args.migrate_local:
+        parser.error('--migrate-local cannot be combined with --uninstall')
+    uninstall() if args.uninstall else install(args.dry_run, args.migrate_local)
 
 
 if __name__ == '__main__':

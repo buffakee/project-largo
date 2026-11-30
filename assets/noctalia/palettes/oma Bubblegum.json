@@ -1,0 +1,71 @@
+{
+  "_source": "Original Project Largo palette inspired by the Bubblegum wallpaper's pink, lilac and aqua colors.",
+  "_mode": "light",
+  "_icon_color": "#ffffff",
+  "_gnome_chrome": {
+    "background": "#38132f",
+    "foreground": "#ffffff",
+    "dash_background": "#b99af8"
+  },
+  "_notes": "Bubblegum, refined 2026-10-20: saturated pink, lilac and aqua surfaces/accents; dark pink-purple GNOME top bar, lilac dock and white icons. Dark plum body text and deep status/terminal hues retain readable contrast. Both maps intentionally share the light design for legacy adapters. Wallpaper defaults are owned by the portable appearance manifest, not machine-specific palette paths.",
+  "dark": {
+    "mPrimary": "#ff92a0",
+    "mOnPrimary": "#292132",
+    "mSecondary": "#b99af8",
+    "mOnSecondary": "#292132",
+    "mTertiary": "#a0fcfd",
+    "mOnTertiary": "#292132",
+    "mError": "#a32349",
+    "mOnError": "#fff3f5",
+    "mSurface": "#f4c4c1",
+    "mOnSurface": "#292132",
+    "mSurfaceVariant": "#b99af8",
+    "mOnSurfaceVariant": "#493652",
+    "mOutline": "#805b8c",
+    "mShadow": "#e5a3c0",
+    "mHover": "#eea4d5",
+    "mOnHover": "#292132",
+    "terminal": {
+      "normal": {
+        "black": "#292132", "red": "#a32349", "green": "#124431", "yellow": "#573100",
+        "blue": "#334bac", "magenta": "#753889", "cyan": "#145e67", "white": "#51405b"
+      },
+      "bright": {
+        "black": "#68526d", "red": "#aa254c", "green": "#206247", "yellow": "#754900",
+        "blue": "#4144b3", "magenta": "#83328b", "cyan": "#13616b", "white": "#1f1f1f"
+      },
+      "background": "#f4c4c1", "foreground": "#292132", "cursor": "#753889",
+      "cursorText": "#fff3f5", "selectionBg": "#ff92a0", "selectionFg": "#292132"
+    }
+  },
+  "light": {
+    "mPrimary": "#ff92a0",
+    "mOnPrimary": "#292132",
+    "mSecondary": "#b99af8",
+    "mOnSecondary": "#292132",
+    "mTertiary": "#a0fcfd",
+    "mOnTertiary": "#292132",
+    "mError": "#a32349",
+    "mOnError": "#fff3f5",
+    "mSurface": "#f4c4c1",
+    "mOnSurface": "#292132",
+    "mSurfaceVariant": "#b99af8",
+    "mOnSurfaceVariant": "#493652",
+    "mOutline": "#805b8c",
+    "mShadow": "#e5a3c0",
+    "mHover": "#eea4d5",
+    "mOnHover": "#292132",
+    "terminal": {
+      "normal": {
+        "black": "#292132", "red": "#a32349", "green": "#124431", "yellow": "#573100",
+        "blue": "#334bac", "magenta": "#753889", "cyan": "#145e67", "white": "#51405b"
+      },
+      "bright": {
+        "black": "#68526d", "red": "#aa254c", "green": "#206247", "yellow": "#754900",
+        "blue": "#4144b3", "magenta": "#83328b", "cyan": "#13616b", "white": "#1f1f1f"
+      },
+      "background": "#f4c4c1", "foreground": "#292132", "cursor": "#753889",
+      "cursorText": "#fff3f5", "selectionBg": "#ff92a0", "selectionFg": "#292132"
+    }
+  }
+}

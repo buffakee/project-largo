@@ -1,5 +1,59 @@
 # Changelog
 
+## 0.2.0-beta.1 — 2026-11-30
+
+- First unified GitHub beta, with Fedora RPM/SRPM and source release artifacts.
+- State the project's independence from Valve, Dota 2 and the Largo character.
+  Retain separate artwork terms and exact Valve wallpaper attribution.
+- This is a prerelease, not COPR publication; no public DNF update repository is
+  enabled or promised. See BETA_NOTES.md for installation and limitations.
+
+- Add local Fedora RPM/SRPM builds, automatic package dependencies, AppStream
+  metadata and an authoritative system launcher with guarded per-account migration.
+  No privileged package scriptlet configures a user's home.
+- Add a DNF-backed Updates screen with release notes, verified package upgrades
+  and persistent Reopen requirement. Missing repositories/source installs are
+  reported honestly. Appearance actions wait for reopening after an upgrade.
+- Validate namespace RPM install/upgrade/erase and clean rootless Fedora repository
+  dependency resolution, normal-user setup/update discovery and DNF upgrade.
+  Local proof artifacts remain unsigned and not publishable until documented
+  wallpaper/community-template provenance is resolved. Combined suite: 187 tests.
+
+- Add in-app missing-component detection and **Install and continue** to setup.
+  Only Fedora DNF is authenticated via Polkit; package verification precedes
+  automatic continuation into normal unprivileged integration setup. Support
+  cancellation, failure/retry, progress and continuing with existing components.
+- Dependency/backend tests plus isolated real GTK flow checks cover successful,
+  cancelled and failed installation without performing real package transactions.
+
+- Include qt5ct, qt6ct and both Qt Wayland packages in the standard combined
+  Fedora dependency set, documented in the README/install guide and recorded in
+  `requirements-fedora.txt` for distribution tooling.
+
+- Add maintained native Qt5/Qt6 Widgets setup, Fusion palette selection, same-ID
+  GNOME-scoped desktop/action enrollment and `qt-run` for terminal launches.
+- Keep Qt custom/Vanilla transitions and selective INI recovery in adapter
+  journals; preserve fonts/unrelated settings and report missing plugins.
+- Add actual native Qt5/Qt6 checks: 42 palette/mode combinations passed through
+  enrolled launchers, plus restoration/non-GNOME routing. Combined suite: 163
+  tests passed with native core/parity enabled. Qt Flatpak/QML/custom styles remain
+  outside the native Widgets support claim; reopening apps is expected.
+
+- Retain the GitHub Alpha 1 release as the distribution base, including the original install commands and application IDs. This checkout is not a published release or complete local-desktop parity.
+- Add light Bubblegum and mode-aware rendering: 19 custom palettes, 21 total presets, 55 wallpapers and 18 supplied defaults.
+- Add shared GNOME panel/dash roles, independent dock color, YAMIS symbolic aliases and GTK4 entry-file commits. Live GTK CSS still requires a separately patched toolkit.
+- Add native Zed, Ptyxis and GNOME Text Editor setup/repair, palette updates and restoration through the integration backend.
+- Add WordCraft/OpenCode desktop data adapters with verified runtime-byte and launcher detection, plus exact-input advanced recipes and read-only checks. No custom runtime or GTK package is automatically deployed.
+- Add `--migrate-local` installation preserving existing appearance enrollment and wallpaper memory, and version identification in the picker. Existing enabled Obsidian snippets can be adopted without editing locked profiles or personal notes.
+- Reuse complete managed user GTK3 base themes when their system package is absent. Extend the native Zotero bridge manifest to version 10.
+- Carry light/dark mode into GDM requests and wallpaper preparation while retaining separate administrator setup and stock Vanilla resources.
+- Add read-only installer ownership preflight, guarded durable publication/recovery and source provenance. Appearance enrollment and sequential uninstall remain separate from the publication journal.
+- Add journaled `gtk-support` setup for installed adw-gtk3 light/dark base themes and per-application Flatpak GTK/icon/theme access, preserving explicit user denials.
+- Tolerate removed optional Noctalia template inventory entries during GNOME staging.
+- Add journaled `gnome-launchers` setup for direct Spotify/Chromium Flatpak launchers, preserving non-GNOME arguments and unrelated Chromium preferences. Custom wrappers/PWA conversions remain explicit review cases.
+- Combined checks: 153 tests passed with native parity/core checks enabled and no skips; migrated reference-GNOME Catppuccin apply and unchanged appearance-selection checks passed. Prior 38 native GDM stylesheet checks retain their scope. Historical results below retain their original scope.
+- Document remaining portability, root GTK, launcher, runtime-deployment, physical clean-GNOME and license/provenance gaps in [CONSOLIDATION.md](CONSOLIDATION.md).
+
 ## 0.1.0-alpha.1 — 2026-10-20
 
 - Start a separate new-user-focused Alpha repository from the current first-run build, retaining runtime code and assets.

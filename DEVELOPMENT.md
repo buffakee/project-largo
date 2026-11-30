@@ -9,13 +9,19 @@
 - `src/appearance.py`: bundled asset validation, one-time cursor/icon enrollment, selective restoration and default wallpapers.
 - `src/renderer.py`: Largo-owned renderer API; the native Noctalia backend returns tokens/artifacts without profile publication.
 - `src/integrations.py`: shared setup/status/repair CLI, enrollment, private journals, conflict-aware restoration and serialization.
-- `src/integration_apps.py`: guarded LibreOffice, Zen, Obsidian, native Zotero and optional GDM adapters.
+- `src/integration_apps.py`: guarded LibreOffice, Zen, Obsidian, native Zotero, native Zed/Ptyxis/Text Editor, optional GDM and capability-gated advanced data adapters.
+- `src/shell-roles.py`: source-derived GNOME panel/dash color roles and state rules.
+- `src/gtk-live.py`: GTK4 entry-file commit marker; requires a separately patched toolkit for live CSS reload.
 - `src/gdm_{client,admin}.py`: user data publisher and standalone root-owned GDM installer/publisher/recovery tool.
 - `src/validate-css.py`: native GTK/Shell stylesheet parser checks.
 - `assets/noctalia/`: existing palette sources, templates and integration helpers.
 - `assets/community/`: existing Noctalia LibreOffice helper/static extension files and Steam template.
 - `assets/appearance/`: associated wallpapers, portable manifest, compressed icon/cursor sources and matching Bibata build source.
 - `extras/spotify/`: existing Spicetify/Ziro color overlay, installed separately.
+- `extras/advanced/` and `tools/setup-advanced.py`: pinned GTK4, WordCraft and OpenCode desktop recipes and read-only checks; no automatic runtime installation or capability attestation.
+- `install.py`: read-only ownership preflight, durable publication journal, source provenance and guarded reinstall/removal.
+- `package_entry.py`, `packaging/`, `tools/build-rpm.py`: native RPM payload, first-account preparation and local build policy. No root per-user package scriptlets.
+- `src/updates.py`: package-manager update discovery/transaction verification; source installations and missing repositories are reported explicitly.
 - `desktop/`: desktop/service templates; the installer fills the user's home path.
 - `tests/`: isolated packaging, recovery and color-role tests.
 - `SOURCE_ORIGINS.json`: allowlisted source origins and hashes at preservation time, before packaging edits.
@@ -23,6 +29,52 @@
 All Markdown files here are project documentation. Machine-specific preservation reports and private snapshots stay outside the repository.
 
 ## Checks
+
+`src/dependencies.py` performs read-only Fedora/RPM detection and invokes only
+fixed-path DNF through pkexec for a reviewed package list. It never elevates a
+Largo Python script. Keep `PACKAGES` and `requirements-fedora.txt` synchronized.
+Default tests mock RPM and authenticated installation; `tools/check-picker.py`
+uses a disposable Broadway display to exercise offer/cancel/auth failure/package
+failure/success/continue paths. Those UI tests never install real system packages.
+
+Combined consolidation results: **187 tests passed, no skips**, with
+`LARGO_NATIVE_PARITY=1 LARGO_NATIVE_CORE_CHECK=1`, plus
+**38 native GDM stylesheet checks**. GTK sandbox tests use disposable overrides. The
+current inventory is 19 custom palettes / 21 presets / 55 wallpapers / 18 defaults.
+See [CONSOLIDATION.md](CONSOLIDATION.md) for coverage boundaries and remaining work.
+
+### Native RPM proof
+
+See [PUBLISHING.md](PUBLISHING.md) for builds, namespace lifecycle checks and the
+rootless clean-Fedora repository test. The latter resolves actual dependencies,
+checks updates as a normal user and upgrades through DNF in a disposable local
+repository. No host package or repository is changed. Production signing and
+interactive GNOME Software installation are separate release checks.
+
+The fixed system payload is authoritative. Build-ID tracking synchronizes a
+guarded per-user compatibility/helper deployment at first launch after upgrade;
+unchanged files are skipped. Keep source edits conflict-aware and never invoke
+the account installer as a privileged RPM scriptlet.
+
+### Native Qt checks
+
+`src/qt_support.py` owns native Qt profile/palette/launcher planning and semantic
+INI recovery; `src/qt_launch.py` scopes plugin selection to GNOME child processes.
+The application adapters handle enrollment, normal apply and Vanilla through the
+same journals. Do not reintroduce competing Qt writes into `vanilla.py`.
+
+```bash
+python3 tools/check-qt.py
+```
+
+This optional check requires a C++ compiler, Qt5/Qt6 Widgets development packages,
+the native renderer and matching qtct plugins. It compiles disposable probes,
+performs real setup and enrolled-only palette updates, checks native Fusion and
+QPalette roles through desktop commands, and restores journals. **42 combinations
+passed** (19 custom + 2 Vanilla modes, both Qt versions). Missing dependencies fail
+explicitly. `--package-root PATH` supports testing signature-verified extracted
+packages without installing them; package signature checks occur before extraction.
+No regular Qt profile, session environment or application is changed by the check.
 
 ```bash
 python3 -m unittest discover -s tests -v
@@ -44,7 +96,7 @@ On a configured GNOME test desktop, use `project-largo verify --output /tmp/proj
 ## Packaging changes from the preserved baseline
 
 - Renamed the visible picker and launcher to Project Largo.
-- Replaced the original dated `~/Work` runtime-backup dependency with a state-directory baseline.
+- Replaced the original machine-specific runtime-backup dependency with a state-directory baseline.
 - Allowed absent Niri/Steam configuration and absent Codex/LibreOffice client profiles.
 - Look up User Themes schemas in user/system extension locations.
 - Added a user-local source installer, installer file backups and documentation.
@@ -53,9 +105,37 @@ On a configured GNOME test desktop, use `project-largo verify --output /tmp/proj
 - Seed missing generated GTK CSS with comment-only runtime placeholders before adding imports, without overwriting existing colors or tracking mutable output as installer-owned source.
 - Check required renderer/resource prerequisites before rendering and document Fedora's `glib2-devel` package for `gresource`.
 
-The palette roles, stock presets, top-bar behavior and wallpaper memory remain the existing implementation. First-run setup now adds a Largo-owned renderer boundary and guarded adapters; see [INTEGRATIONS.md](INTEGRATIONS.md). No theme editor, import UI or wallpaper gallery has been added.
+Consolidation adds light-mode propagation, Bubblegum, shared Shell chrome roles,
+native app adapters and GTK4 entry commits to the Alpha base. The renderer
+boundary and guarded setup remain; see [INTEGRATIONS.md](INTEGRATIONS.md).
+No theme editor, import UI or wallpaper gallery has been added.
+
+### Installer transaction boundary
+
+Install/uninstall serialize using an advisory lock on the existing home directory.
+Dry-run creates no lock file or state directory. Ownership preflight checks all
+committed records before planning a reinstall, including removed-from-kit paths;
+it rejects changed contents or destination targets. Only the known GTK4 commit
+marker (and its added terminal newline) is normalized for the GTK entry check.
+
+Publication saves preimages, hashes and modes in a durable journal, persists each
+write's intent before atomic replacement, then verifies every resulting file.
+Initial backups, absent GTK output seeds, source files, provenance and the final
+ownership manifest are in that transaction. Exceptions trigger recovery;
+interruption leaves it for the next normal invocation. Recovery validates all
+entries and backup hashes before rolling attempted writes back in reverse order.
+Concurrent edits block recovery. This is recoverable multi-file publication,
+not one atomic swap of the whole installation.
+
+`appearance.setup()` runs after publication commits, outside that journal.
+Uninstall performs ownership preflight and restores files sequentially; it is
+not itself a journaled removal transaction. Application operation journals and
+palette snapshots are separate. See [RECOVERY.md](RECOVERY.md).
 
 ## Historical support evidence
+
+The dated counts and results below describe the earlier private baseline, not
+the current consolidation test run or a clean-machine parity certification.
 
 Before packaging, the working desktop passed native Light/Dark/custom switching, separate wallpaper memories, custom same-theme reapply, startup restore command, listener restart, cursor preservation and Niri isolation checks. All 18 custom Shell stylesheets parsed; tested top-bar text contrast was at least 8.72:1.
 

@@ -1,5 +1,25 @@
 # Project Largo Alpha 1
 
+## Unreleased consolidation status
+
+The GitHub Alpha 1 release remains the base; this checkout adds consolidation
+implementation without publishing a replacement release. Current inventory:
+**19 custom palettes / 21 presets / 55 wallpapers / 18 supplied defaults**.
+Native Zed, Ptyxis and Text Editor setup, light Bubblegum, Shell chrome roles,
+mode-aware GDM data and installer publication recovery are included. Advanced
+WordCraft/OpenCode desktop and GTK4 recipes require separate manual deployment
+and verification; they are not automatically installed capabilities.
+
+Latest supplied results: **119 tests run, 3 skipped**, plus **38 native GDM
+stylesheet checks**. These results do not establish full parity, physical
+clean-GNOME installation/visuals, real sandbox activation or login behavior.
+See the [consolidation matrix](CONSOLIDATION.md) for implemented scope and gaps.
+
+## Historical Alpha 1 release record
+
+The remainder of this release record retains the private Alpha's original counts
+and verification evidence. It does not describe a new consolidation release.
+
 **Version:** 0.1.0-alpha.1 · **Date:** 2026-10-20 · **Status:** prerelease
 
 This is the first Alpha in the new-user-focused
@@ -7,7 +27,7 @@ This is the first Alpha in the new-user-focused
 repository. It packages the current first-run build of Project Largo, with clear
 installation, app enrollment, diagnostics and recovery documentation.
 
-## Included
+### Included in the original Alpha
 
 - 18 custom dark palettes and native GNOME Light/Dark presets.
 - Palette-colored YAMIS icons and Bibata Modern Ice, preserving cursor size.
@@ -23,15 +43,15 @@ installation, app enrollment, diagnostics and recovery documentation.
 - Source-kit verification with isolated test homes; the appearance test fixture
   uses bundled palettes instead of relying on an existing local installation.
 
-Runtime code and assets are byte-preserved from the current build. The source
+Runtime code and assets were byte-preserved from the Alpha's source build. The source
 snapshot is recorded in `UPSTREAM_SNAPSHOT.json`, including the earlier published
 baseline commit `c1958f2` and hashes for the subsequent first-run implementation.
 The original repository and live desktop installation are separate from this
 Alpha repository.
 
-## Verification
+### Historical verification
 
-The current runtime build passed:
+The original Alpha runtime build passed:
 
 | Check | Result |
 | --- | --- |
@@ -46,7 +66,7 @@ The source kit is additionally extracted and checked before publication, includi
 an installer dry-run and the unit suite from the extracted archive. The release
 asset checksum is provided in `SHA256SUMS`.
 
-## Known verification limits
+### Known verification limits of the Alpha base
 
 - Targeted environment: Fedora 44 / GNOME Shell 50. Other Shell majors,
   distributions and non-default XDG layouts remain unverified.

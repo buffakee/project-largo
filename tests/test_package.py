@@ -23,7 +23,7 @@ class PaletteContract(unittest.TestCase):
     def test_shared_roles_and_readable_pairs(self):
         engine = module('engine')
         palettes = list((ROOT / 'assets/noctalia/palettes').glob('oma *.json'))
-        self.assertEqual(len(palettes), 18)
+        self.assertEqual(len(palettes), 19)
         for path in palettes:
             with self.subTest(palette=path.stem):
                 p = json.loads(path.read_text())['dark']
@@ -84,7 +84,7 @@ class Recovery(unittest.TestCase):
             result = subprocess.run([sys.executable, str(home / '.local/bin/project-largo'), 'list'],
                                     env=env, capture_output=True, text=True, check=True)
             names = result.stdout.splitlines()
-            self.assertEqual(len(names), 20)
+            self.assertEqual(len(names), 21)
             self.assertIn('Vanilla Gnome Dark', names)
             self.assertIn('oma Largo', names)
             status = subprocess.run([sys.executable, str(home / '.local/bin/project-largo'),

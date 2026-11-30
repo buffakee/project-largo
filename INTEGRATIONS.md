@@ -1,10 +1,35 @@
 # First-run application integrations
 
-Apply a preset, then use **Set up / Refresh integrations** in the GTK picker.
+Use **Set up / Refresh integrations** in the GTK picker to check/install required
+components, then choose and apply a preset.
 The current **applied** preset is used, not a different highlighted picker row.
-For a completely new installation, apply a preset before application setup.
-Close applications before enrolling their profiles. Missing optional applications
-are successful skips; they are not installed by Largo.
+On a new installation, setup can render the reported default preset before the
+first desktop apply. Later palette changes update enrolled integrations.
+
+## Installing required components from setup
+
+On Fedora, the picker **Set up / Refresh integrations** action checks the
+standard GTK/Qt dependency set before changing application profiles. Missing
+packages are listed in a details expander. **Install and continue** invokes only
+`/usr/bin/dnf` through Polkit's `/usr/bin/pkexec`; application code and user
+configuration never run as root. The fixed reviewed package set matches
+`requirements-fedora.txt`. Installation uses the Fedora main/updates repositories.
+
+The window remains responsive and displays package-manager progress. Successful
+exit is rechecked against RPM before setup resumes. Cancelling the offer, denied
+authentication, transaction errors and failed verification leave integration
+setup unstarted and offer a normal retry. Packages already successfully installed
+are retained; they are not rolled back if a later optional app needs attention.
+**Continue without installing** retains the original setup behavior, with missing
+components reported by adapters. Status-only checks never authenticate or install.
+
+This GUI flow requires Python/PyGObject/GTK4/libadwaita to be present so the picker
+can open. Unsupported distributions or missing DNF/Polkit receive manual guidance.
+CLI integration commands remain non-installing; GDM and application-specific
+optional dependencies retain their separate setup requirements.
+Close applications before enrolling guarded profiles; the native live-settings
+adapters described below allow appearance updates while running. Missing optional
+applications are successful skips; they are not installed by Largo.
 
 Every operation discovers installed native/Flatpak applications and registered
 profiles/vaults again. Old profile directories alone do not prove an application
@@ -25,7 +50,9 @@ project-largo integrations admin-setup gdm
 project-largo integrations admin-restore ADMIN_OPERATION
 ```
 
-`--app` accepts `libreoffice`, `zen`, `obsidian`, `zotero`, or `gdm`. Status does
+`--app` accepts `libreoffice`, `zen`, `obsidian`, `zotero`, `gdm`, `zed`,
+`ptyxis`, `text-editor`, `qt5`, `qt6`, `gtk-support`, `gnome-launchers`, `wordcraft`, or `opencode-desktop`. The last two are
+advanced opt-ins, not stock-runtime support. Status does
 not write integration state or application profiles and never invokes unopkg.
 Dry-run inspects current hooks without changing configuration. Setup/repair
 render the current preset using the native Noctalia backend and apply only the
@@ -40,7 +67,7 @@ is required. JSON retains every individual outcome even when another app fails.
 
 | State | Meaning |
 | --- | --- |
-| Ready | The adapter verified its owned configuration and generated assets. GDM also requires the queued request to match the root publication. This does not prove visual appearance. |
+| Ready | The adapter verified its owned configuration and generated assets. GDM also requires the queued request to match the root publication. Advanced runtime compatibility remains caller-attested. This does not prove visual appearance. |
 | Not installed | Optional application/backend is absent; skipped successfully. |
 | Setup needed | Missing/outdated hooks, missing generated artifacts, a disabled Zotero bridge, or a queued GDM publication not yet verified. Details identify the next action. |
 | Open app once | The app is installed but no usable registered profile/vault/workspace exists. Open it, finish its initial setup, close it, and retry. |
@@ -128,6 +155,174 @@ Reopen Zotero and enable the bridge in its plugin manager if reported disabled.
 The bridge reads generated palette data and does not alter synced reader
 preferences, attachments or document content. Vanilla disables its override.
 **Zotero Flatpak is explicitly outside maintained scope** and is never enrolled.
+
+### Native Zed, Ptyxis and GNOME Text Editor
+
+These three adapters participate in ordinary setup/repair and palette updates.
+They discover native applications; this does not enroll their Flatpak variants.
+
+- **Zed** requires an initialized `~/.config/zed/settings.json`. It publishes
+  `themes/project-largo.json` alongside settings changes, using native watched
+  theme/terminal overrides. JSONC comments and unrelated settings/overrides are
+  preserved; restoration merges owned members and refuses conflicting edits.
+  Planning checks for concurrent changes before publishing. Vanilla selects
+  native One Light/Dark appearance.
+- **Ptyxis** uses registered profile UUIDs and each profile's `palette` GSettings
+  key. It publishes `project-largo-a/b.palette` under the native palette directory
+  and changes slots when needed to refresh loaded colors, including profiles
+  whose recorded generation missed an update. It does not create profiles.
+- **Text Editor** publishes `project-largo.xml` to the user GtkSourceView 4 and 5
+  style directories and selects `org.gnome.TextEditor`'s `style-scheme` key.
+  It does not change document contents.
+
+The GTK adapters journal their files and selected settings. Vanilla resets only
+Largo-owned selections to application defaults; unrelated selections are retained.
+No Flatpak grants, base-theme copies or root GTK configuration are installed by
+these adapters.
+
+### Native Qt5 and Qt6 Widgets
+
+`qt5` and `qt6` participate in ordinary **Set up / Refresh integrations** and
+subsequent palette application. Fedora dependencies are `qt5ct` and `qt6ct`;
+native GNOME Wayland applications also need the matching Qt Wayland package.
+Missing plugins report **Setup needed** with an installation command and do not
+partially enroll that Qt version. Plugins are checked in native system library
+paths; AppImage/private runtime plugin paths are not inferred.
+
+The adapters own these Appearance keys in each `~/.config/qtNct/qtNct.conf`:
+`style`, `custom_palette`, `color_scheme_path`, and `icon_theme`. They select
+Fusion and write `colors/project-largo.conf` with all 21 Qt5 / 22 Qt6 palette
+roles. Existing fonts, dialog choices, comments and unrelated configuration remain.
+Vanilla Light/Dark use explicit neutral Fusion palettes and Adwaita icons; they
+are stock-like Qt colors, not pixel-identical GNOME/Adwaita widgets.
+
+Setup scans native desktop entries and identifies directly linked Qt Widgets
+executables by reading ELF dependencies, never executing them. Supported main
+Exec lines and listed desktop actions receive same-ID user overrides invoking
+Largo's Qt launcher. Metadata, file/URL arguments and action arguments are retained.
+New apps/launchers require another setup refresh. Changing palette afterward
+updates the shared configuration; **fully close and reopen Qt applications** to
+ensure it is loaded.
+
+The launcher sets the matching `QT_QPA_PLATFORMTHEME` and Fusion override only
+for that child under GNOME. It does not change global, D-Bus, systemd or shell
+environments and leaves other desktops' inherited environments untouched. No
+logout/login is needed for enrolled launcher activation. For terminal launches:
+
+```bash
+project-largo qt-run --major 5 -- APPLICATION ARGUMENTS
+project-largo qt-run --major 6 -- APPLICATION ARGUMENTS
+project-largo integrations setup --app qt5
+project-largo integrations setup --app qt6
+```
+
+Qt configuration files are standard user-wide qtct profiles: another desktop
+explicitly configured to use qtct also reads these files. GNOME-only launcher
+routing does not make the underlying profiles session-private.
+
+**Coverage boundaries:** Flatpak/private Qt runtimes require their own plugins;
+host setup does not theme them. Qt Quick/Kirigami and apps overriding their own
+palette/style are not guaranteed. Script/custom-env launchers and indirect Qt
+dependencies cannot be inferred safely. Recognized Widgets launchers with D-Bus
+activation, explicit style/theme flags or actions using another executable are
+reported as unsupported without rewriting them. KDE apps using standard Widgets
+may work, but KDE-specific configuration is not replaced or claimed as supported.
+
+Files and launchers are journaled. Restore operations newest-first with
+`project-largo integrations restore OPERATION`, then reopen affected apps.
+Restoration merges only owned INI members and retains unrelated later edits;
+conflicting owned changes stop recovery. Uninstall should follow integration
+restoration so launchers do not refer to a removed helper.
+
+Native verification loaded the actual Qt5/Qt6 platform plugins through enrolled
+launchers for all 19 custom palettes and both Vanilla modes (**42 combinations**),
+then restored journals and checked non-GNOME launch environments. These offscreen
+tests establish actual Fusion/QPalette loading, not every application's pixels.
+
+### GTK sandbox support
+
+`gtk-support` participates in ordinary setup and can be selected explicitly with
+`project-largo integrations setup --app gtk-support`. It detects installed Zen,
+Firefox, Obsidian, LibreOffice, Chromium, Spotify and WordCraft Flatpaks.
+
+The adapter copies both installed `adw-gtk3` package themes into `~/.themes` and
+adds per-app read-only access to `~/.themes`, `xdg-data/icons`, and
+`xdg-config/gtk-3.0` / `xdg-config/gtk-4.0`. It preserves unrelated override
+groups, keys and comments. Explicit user denials (including global user denials),
+symlinked destinations and unmanaged nonempty theme directories require review.
+Missing package themes report **Setup needed**, without partial publication.
+
+Files are covered by ordinary integration journals. Restore the returned operation
+with `project-largo integrations restore OPERATION` to undo enrollment. Vanilla
+retains these filesystem mounts: they expose current stock configuration too.
+Close and reopen Flatpaks after permission changes. No global Flatpak override,
+root GTK configuration, application backend selection or runtime patch is installed.
+Permission tests use temporary fixture files; actual sandbox visuals remain a
+separate verification step.
+
+### GNOME application launchers
+
+`gnome-launchers` is included in ordinary setup and supports direct Flatpak
+desktop launchers for Spotify and Chromium, including existing Chromium URL-app
+entries. User desktop entries take precedence over exported package entries.
+It installs same-ID user overrides through the normal integration journal,
+preserving labels, icons and original command arguments. Supported listed desktop
+actions receive the same route, including Chromium's new/private-window actions.
+
+On GNOME the helper requests an X11 socket and backend and disables Flatpak's
+conditional `fallback-x11` permission; Chromium additionally
+uses GTK3 and guarded profile settings for native GTK framing. Other desktops
+retain the original command/backend. No architecture or branch is hardcoded.
+Chromium must be closed, and its selected profile initialized. Unrelated
+preferences are preserved and selectively restored by the journal.
+
+Custom wrapper commands, custom data directories and `--app-id` PWAs report
+**Setup needed** without changes; this adapter does not infer URLs or rewrite
+browser application identity. Reopen through the enrolled launcher to use the
+new route. Fixtures verify arguments and recovery, not actual window pixels.
+
+### Optional advanced runtime gates
+
+WordCraft and OpenCode desktop adapters publish palette **data**, not application
+builds. `runtime_capabilities.py` verifies known runtime bytes, palette-data paths
+and launch routes on each operation. Compatible existing installations join
+ordinary setup automatically. Manual capability flags cannot bypass verification
+after an update. Set `advanced_runtime_detection` to `false` in integration
+configuration to opt out. Stock or unrecognized runtimes are not replaced.
+
+WordCraft uses Flatpak `ai.storyteller.wordcraft`; OpenCode uses its native route.
+**Ready** verifies data and the supported runtime/launcher identity, not physical
+application pixels. `tools/setup-advanced.py detect` reports read-only evidence.
+
+The [advanced recipes](extras/advanced/README.md) cover WordCraft v0.11.0,
+exact-input OpenCode desktop 1.19.4 and GTK 4.22.5. From the checkout:
+
+```bash
+python3 tools/setup-advanced.py plan
+python3 tools/setup-advanced.py check
+```
+
+These commands inspect recipes/payloads read-only. They do not download, build,
+install, launch apps or write capabilities. Source checks are not deployed-runtime
+verification. OpenCode's explicit runtime check verifies payloads without running
+them; WordCraft detection is restricted to the exact supported deployment. GTK is not an
+entry in `advanced_palette_capabilities`.
+
+### Live updates and reopening
+
+| Surface | Update boundary |
+| --- | --- |
+| GNOME Shell | Native theme selection after publication; physical appearance still needs verification. |
+| Zed | Watched native appearance files; no blanket restart requirement. |
+| Ptyxis | Palette slot selection through GSettings refreshes terminal colors. |
+| Text Editor | Live GSettings selection; a running editor may cache rewritten same-ID GtkSourceView schemes, so reopen if colors remain stale. |
+| GTK3 / stock GTK4 interface CSS | Clients can retain startup-loaded CSS; reopen affected apps. |
+| Patched native GTK4 | The entry-file commit marker triggers a separately installed user-CSS monitor; the marker alone does not add live reload. Flatpak GTK runtimes are independent. |
+| Zen / Zotero UI | Fully quit/reopen for startup stylesheet changes; Zotero PDF behavior is separately bridge-owned. |
+| LibreOffice | Close for extension/profile changes; the enrolled launcher retries deferred work. |
+| Obsidian | Enrolled snippet CSS can update while running; appearance enrollment waits until closed. |
+| Advanced WordCraft / OpenCode desktop | Reopen initially to load the adapted runtime; verified compatible runtimes consume later palette data live. Stock apps do not gain this capability from JSON alone. |
+| GDM | A new greeter Shell must start to load new resources; setup does not restart it. |
 
 ### GDM: separate administrator setup
 

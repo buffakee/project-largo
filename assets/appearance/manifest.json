@@ -1,6 +1,12 @@
 {
   "cursor": "Bibata-Modern-Ice",
   "files": {
+    "wallpapers/Bubblegum.png": {
+      "kind": "wallpaper",
+      "palette_source": "Original Project Largo Bubblegum palette inspired by blush pink, lilac and aqua.",
+      "sha256": "120798526c126f9a3a043f93ae5e7f93719c4dfea2cbd2ab2454268a38ffb10e",
+      "source": "Existing user-selected theme association; original artist/license not recorded locally."
+    },
     "bibata-v2.0.6-source.tar.gz": {
       "kind": "source",
       "sha256": "a3095d6a49c2fef1f97963d3706cfcf19b2f29c0616f423f5a278714b60f2b19",
@@ -93,7 +99,10 @@
       "kind": "wallpaper",
       "palette_source": "Original Project Largo palette inspired by forest greens, cream, teal and pink shells.",
       "sha256": "e759cbb95a2847306a771c3dc1088c782cb07e84cec0a94b5b5c9535ed4a8dbf",
-      "source": "Existing user-selected theme association; original artist/license not recorded locally."
+      "source": "https://cdn.steamstatic.com/apps/dota2/images/dota_react/largo/largo_wallpaper_1_desktop.jpg",
+      "rights_holder": "Valve Corporation",
+      "terms_url": "https://store.steampowered.com/subscriber_agreement/#2",
+      "license_note": "Valve artwork, not GPL/MIT. See section 2.D concerning non-commercial fan art and THIRD_PARTY.md. No affiliation or endorsement."
     },
     "wallpapers/last-horizon_1-eyes-wide.jpg": {
       "kind": "wallpaper",
@@ -339,6 +348,12 @@
   "icon_archive": "icons.tar.xz",
   "icons": "yet-another-monochrome-icon-set",
   "themes": {
+    "oma Bubblegum": {
+      "default": "wallpapers/Bubblegum.png",
+      "wallpapers": [
+        "wallpapers/Bubblegum.png"
+      ]
+    },
     "oma Catppuccin": {
       "default": "wallpapers/catppuccin_2-waves.png",
       "wallpapers": [

@@ -18,8 +18,16 @@ def worker():
         directory = Path.home() / 'validation' / name
         outputs, tokens, contrasts = engine.stage_palette(name, directory)
         engine.validate_css(directory)
-        assert f"#panel {{ background-color: {tokens['shadow']}; }}" in (directory / 'gnome-shell.css').read_text()
-        ratio = engine.contrast(tokens['on_surface'], tokens['shadow'])
+        definition = json.loads((engine.NOCTALIA / 'palettes' / (name + '.json')).read_text())
+        roles = definition.get('_gnome_chrome', {})
+        background = roles.get('background', definition.get('_gnome_panel_background',
+            tokens[definition.get('_gnome_panel_background_role', 'shadow') or 'shadow']))
+        foreground = roles.get('foreground', definition.get('_gnome_panel_foreground', tokens['on_surface']))
+        css = (directory / 'gnome-shell.css').read_text()
+        assert f"#panel {{ background-color: {background}; }}" in css
+        if roles or definition.get('_gnome_panel_foreground'):
+            assert f'color: {foreground};' in css
+        ratio = engine.contrast(foreground, background)
         assert ratio >= 4.5
         results.append({'palette': name, 'outputs': len(outputs), 'top_bar_contrast': ratio,
                         'minimum_checked_contrast': min(contrasts.values())})

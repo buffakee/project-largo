@@ -2,19 +2,42 @@
 
 **One stop to make Gnome truly yours.**
 
-Project Largo is a native & unified theming engine for the Gnome Desktop.
+Project Largo is a native, unified theming engine for GNOME, with GTK styling and
+maintained native Qt5/Qt6 Widgets integration.
 
-Packaged with **18 dark palettes**, stock **GNOME Light/Dark** presets, coordinated icons and wallpapers, and a **Set up / Refresh integrations** button for supported applications.
+## Inspiration and affiliation
+
+Project Largo's name and original visual inspiration come from Largo, the Dota 2
+character created by Valve. Project Largo is an independent community project.
+It is **not affiliated with, endorsed by, sponsored by, or officially connected
+to Valve Corporation, Dota 2, or the Largo character**.
+
+Valve's character, artwork and trademarks remain the property of Valve and their
+respective rights holders. Project Largo claims no ownership of them. Artwork
+terms and attribution are separate from the application's GPL license; see
+[THIRD_PARTY.md](THIRD_PARTY.md).
+
+Packaged with **19 custom palettes** (including light Bubblegum), stock **GNOME Light/Dark** presets — **21 presets** in total — coordinated icons and wallpapers, and a **Set up / Refresh integrations** button for supported applications.
 
 [![GNOME Activities overview with the Largo palette, matching wallpaper and cream-colored YAMIS icons](assets/screenshots/largo-gnome-overview.png)](assets/screenshots/largo-gnome-overview.png)
 
-**Version:** `0.1.0-alpha.1` · **Target:** Fedora 44 / GNOME Shell 50 ·
-**Distribution:** private Alpha source build
+**Version:** `0.2.0-beta.1` · **Target:** Fedora 44 / GNOME Shell 50 ·
+**Distribution:** first public beta · [Release notes](BETA_NOTES.md)
+
+Beta 1 consolidates the earlier Alpha installer and newer local desktop features
+into one application. See [CONSOLIDATION.md](CONSOLIDATION.md) for implementation
+scope; this beta does not claim complete coverage of every application.
 
 ## Start here
 
-1. **[Download Alpha 1](https://github.com/buffakee/project-largo-alpha/releases/tag/v0.1.0-alpha.1)**
-   — use the attached source kit and `SHA256SUMS`, or clone this repository.
+**[Download Beta 1](https://github.com/buffakee/project-largo/releases/tag/v0.2.0-beta.1)**
+for the unified Fedora/GNOME app. The release includes an unsigned RPM and source
+archives with checksums. Read [BETA_NOTES.md](BETA_NOTES.md) before installation.
+There is no public update repository yet. See [release workflow](PUBLISHING.md).
+The Alpha links below are retained as historical source, not the current package.
+
+1. **[Download Beta 1](https://github.com/buffakee/project-largo/releases/tag/v0.2.0-beta.1)**
+   — choose the Fedora `.noarch.rpm`, or use the source kit; verify `SHA256SUMS`.
 2. **[Follow the first-install guide](GETTING_STARTED.md)**
    — prerequisites, installation, first palette and application setup.
 3. **[Understand app statuses](INTEGRATIONS.md#status-meanings)**
@@ -22,7 +45,59 @@ Packaged with **18 dark palettes**, stock **GNOME Light/Dark** presets, coordina
 4. **[Recovery and removal](RECOVERY.md)**
    — stock appearance, previous palette and backed-up settings.
 
-Repository access is required while this Alpha is private.
+The [Alpha tag/archive](https://github.com/buffakee/project-largo/releases/tag/v0.1.0-alpha.1)
+remains available as the older source baseline.
+
+## Native installation and updates
+
+The target release experience is: download the Fedora RPM, install it through
+GNOME Software, open Largo, finish user setup and choose a palette. RPM declares
+the GTK/Qt/startup dependencies and User Themes extension package. Root package
+transactions do not configure user profiles or enable extensions.
+
+First launch prepares the calling account with a progress window, preserving
+existing selections and wallpaper memory. Later builds trigger guarded per-user
+migration automatically. The package's system payload is authoritative; stale
+cached engine copies are not executed by the native launcher.
+
+**Updates** in Largo shows installed/available package versions, release notes,
+**Update Largo** and **Reopen Largo**. It uses the same configured DNF repository
+as normal system updates. A repository must be enabled once; the current local
+proof does not silently add one or pretend updates are available without it.
+After an update, reopening is required before appearance changes resume.
+
+The source installer remains for development/manual installs; its update screen
+explains that those are not RPM-managed. See [migration, removal and production
+delivery requirements](PUBLISHING.md).
+
+## Standard dependencies — GTK and Qt together
+
+The unified release includes GTK and native Qt5/Qt6 Widgets support. Once Largo
+opens, click **Set up / Refresh integrations**: it detects missing components,
+offers **Install and continue**, authenticates with Polkit and resumes setup after
+verification. Package details are available before approving. Cancelling retains
+existing integration configuration; setup can be retried.
+
+The initial app still needs Python, PyGObject, GTK4 and libadwaita to open. These
+are the bootstrap dependencies on a Fedora GNOME installation. The source
+installer itself runs as the normal user. For a fully manual installation, the
+complete standard dependency command remains:
+
+```bash
+sudo dnf install python3 python3-gobject gtk3 gtk4 libadwaita \
+  gnome-shell gnome-extensions-app glib2-devel adw-gtk3-theme git zip noctalia \
+  qt5ct qt6ct qt5-qtwayland qt6-qtwayland
+```
+
+The same package set is recorded in [requirements-fedora.txt](requirements-fedora.txt).
+Qt plugins and Wayland support are part of the standard dependency set, not a
+separate optional add-on. The RPM installs required packages through DNF. For
+source/manual installation, `install.py` does not install system packages.
+In-app installation runs only Fedora DNF as root,
+using Fedora's main/updates repositories; Largo and profile setup stay unprivileged.
+Enable GNOME User Themes separately, then follow
+[the installation guide](GETTING_STARTED.md). Optional application-specific and
+administrator features have their own additional requirements.
 
 ## Largo in action
 
@@ -54,7 +129,7 @@ The gallery shows the configured original desktop; see [Maintained integration s
 - GNOME Shell and GTK colors, with the native GNOME layout retained.
 - Palette-foreground-colored **YAMIS icons** and **Bibata Modern Ice** by default;
   cursor size and later appearance choices are preserved.
-- **54 associated wallpapers**, **17 supplied theme defaults** and per-preset
+- **55 associated wallpapers**, **18 supplied theme defaults** and per-preset
   wallpaper memory. Solarized keeps your current background.
 - Reversible Vanilla GNOME Light/Dark modes.
 - Rescannable app enrollment with individual results, backups and restoration.
@@ -67,12 +142,24 @@ The gallery shows the configured original desktop; see [Maintained integration s
 | Zen | Registered native/Flatpak profiles; stylesheet loading/imports and native workspace gradient references. |
 | Obsidian | Registered native/Flatpak vaults; enables the palette snippet using only `.obsidian` configuration/snippets. Personal notes are never read or changed. |
 | Zotero | Native UI styles and the existing local PDF bridge. Zotero Flatpak is outside maintained scope. |
+| Zed | Native watched theme/settings files; preserves unrelated JSONC settings and overrides. |
+| Ptyxis | Native palette assets and registered profiles' GSettings selections. |
+| GNOME Text Editor | Native GtkSourceView schemes and the editor's style-scheme selection. |
+| Native Qt5 / Qt6 Widgets | Qt platform-plugin detection, Fusion palettes and GNOME-scoped launcher enrollment; reopen apps after changing palette. Flatpak/QML/custom styling has separate limitations. |
+| GTK Flatpak support | Package base-theme copies and journaled per-app read-only GTK/icon/theme access. |
+| GNOME app launchers | Session-aware Spotify/Chromium Flatpak launch routes; guarded Chromium GTK/frame preferences. Custom wrappers and installed PWA conversion require review. |
 | GDM | Optional, separate administrator-authenticated setup for GNOME 50. No login-manager or session restart. |
 
 Missing optional applications are normal. Install an app later, open it once,
 close it and run setup again. Once enrolled, ordinary palette switching updates
 its integration; some clients need reopening or deferred work while closed.
 See [integration details](INTEGRATIONS.md) for exact behavior and verification.
+
+WordCraft and OpenCode desktop are optional advanced data adapters requiring
+verified palette-aware runtimes; compatible existing runtimes are detected automatically.
+Their source recipes, and the GTK4 live-CSS recipe, are **not automatically built
+or installed**. Stock GTK clients can still need reopening; see
+[live versus reopen behavior](INTEGRATIONS.md#live-updates-and-reopening).
 
 ## Compatibility
 
@@ -81,16 +168,25 @@ See [integration details](INTEGRATIONS.md) for exact behavior and verification.
 - Keep the native [Noctalia renderer](https://github.com/noctalia-dev/noctalia)
   dependency. Niri, a running Noctalia shell and Noctalia user settings are **not
   required** for GNOME setup. The similarly named QML shell is a different project.
-- This is a user-local **source installation**, not an RPM, Flatpak or standalone
-  binary. Other distributions and non-default XDG layouts remain unverified.
+- Fedora RPM and user-local source installation are offered. Flatpak/AppImage
+  distribution, other distributions and non-default XDG layouts remain unverified.
 
-The build passed **50 unit tests**, all **18 native palette/CSS checks**, isolated
-appearance recovery, headless GTK controls, **36 GDM stylesheet parses**, and real
-native LibreOffice enrollment/restoration in a disposable profile. Real Flatpak
-enrollment, clean-VM interactive application startup/visuals and actual GDM login
-behavior still need verification. [Full Alpha notes](ALPHA_NOTES.md).
+The combined consolidation suite passed **187 tests with no skips**
+and **38 native GDM stylesheet checks**. Original Alpha verification is retained
+separately in [Alpha notes](ALPHA_NOTES.md). These results do not establish real
+Flatpak enrollment, physical clean-GNOME application visuals or actual GDM login
+behavior. [Implementation and remaining gaps](CONSOLIDATION.md).
+
+Qt verification additionally passed **42 native Qt5/Qt6 palette combinations**
+through enrolled launchers, covering all custom palettes and both Vanilla modes,
+plus journal restoration. See [Qt support](INTEGRATIONS.md#native-qt5-and-qt6-widgets).
 
 ## Useful commands
+
+Normal integration setup also includes `gtk-support`: it copies the installed
+adw-gtk3 light/dark base themes and adds reversible, per-app read-only theme,
+icon and GTK configuration access for supported installed Flatpaks. See
+[GTK sandbox support](INTEGRATIONS.md#gtk-sandbox-support).
 
 ```bash
 ~/.local/bin/project-largo pick
@@ -108,14 +204,15 @@ cursor/icon choices and wallpaper memory.
 
 - [Advanced reference and manual integrations](REFERENCE.md)
 - [Development and tests](DEVELOPMENT.md)
+- [Consolidation scope and parity matrix](CONSOLIDATION.md)
 - [Changelog](CHANGELOG.md)
 - [Alpha packaging/publishing](PUBLISHING.md)
 - [Report an Alpha issue](https://github.com/buffakee/project-largo-alpha/issues/new)
 
-This new-user-focused repository starts from the current first-run build of
-[Project Largo](https://github.com/buffakee/project-largo). Runtime code and assets
-are preserved; `UPSTREAM_SNAPSHOT.json` records the source snapshot hashes.
-The two repositories use the same application IDs and install paths.
+The Alpha base starts from the first-run build of
+[Project Largo](https://github.com/buffakee/project-largo).
+`UPSTREAM_SNAPSHOT.json` records that historical source snapshot, not the current
+modified checkout. Consolidation retains the application IDs and install paths.
 
 ## License and credits
 

@@ -29,6 +29,22 @@ def put(path, data):
 
 
 class Enrollment(unittest.TestCase):
+    def test_setup_adopts_existing_locked_obsidian_snippet_without_profile_edits(self):
+        self.flatpaks.add('md.obsidian.Obsidian')
+        vault = self.home / 'vault'
+        profile = vault / '.obsidian'
+        appearance = put(profile / 'appearance.json', '{"enabledCssSnippets":["noctalia"],"keep":true}')
+        snippet = put(profile / 'snippets/noctalia.css', '/* old */')
+        put(self.home / '.var/app/md.obsidian.Obsidian/config/obsidian/obsidian.json',
+            json.dumps({'vaults': {'one': {'path': str(vault)}}}))
+        put(self.home / '.var/app/md.obsidian.Obsidian/config/obsidian/SingletonLock', 'locked')
+        before = appearance.read_bytes()
+        report = integration.execute(self.c, 'setup', app='obsidian', artifacts=self.artifacts, palette='oma Largo')
+        self.assertFalse(report['failed'], report)
+        self.assertEqual(snippet.read_bytes(), b'/* obsidian */')
+        self.assertEqual(appearance.read_bytes(), before)
+        self.assertTrue(self.c.registry())
+
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory()
         self.addCleanup(self.temporary.cleanup)
@@ -498,7 +514,8 @@ class Enrollment(unittest.TestCase):
         self.c.started_after = lambda names, timestamp: True
         row = self.run_adapter('obsidian', 'status')['results'][0]
         self.assertEqual(row['state'], 'Ready')
-        self.assertEqual(self.run_adapter('obsidian')['results'][0]['state'], 'Close app and retry')
+        # Existing watched snippets can be refreshed without profile edits.
+        self.assertEqual(self.run_adapter('obsidian')['results'][0]['state'], 'Ready')
 
     def test_cli_setup_status_and_restore_share_backend(self):
         directory = self.obsidian()

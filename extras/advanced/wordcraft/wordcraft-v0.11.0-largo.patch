@@ -1,0 +1,346 @@
+diff --git a/crates/render/src/lib.rs b/crates/render/src/lib.rs
+index 78b5ff1..6b6c15e 100644
+--- a/crates/render/src/lib.rs
++++ b/crates/render/src/lib.rs
+@@ -514,6 +514,9 @@ pub struct RenderOptions {
+     /// Read Mode's Page Color: paper drawn instead of the document's page color and page
+     /// picture. `None` shows the document's page background. Screen only.
+     pub read_paper: Option<Rgb>,
++    /// Optional desktop display colours. Never set by export or print paths.
++    pub screen_paper: Option<Rgb>,
++    pub screen_ink: Option<Rgb>,
+ }
+ 
+ /// Default grey for a dark page's paper.
+@@ -526,11 +529,22 @@ impl RenderOptions {
+     /// The on-screen color of the paper under `doc`'s pages: [`RenderOptions::read_paper`],
+     /// else the document's page color, else [`RenderOptions::paper`].
+     pub fn paper_of(&self, doc: &Document) -> Rgb {
++        if doc.settings.page_color.is_none()
++            && self.read_paper.is_none()
++            && let Some(paper) = self.screen_paper
++        {
++            return paper;
++        }
+         self.ink(self.read_paper.or(doc.settings.page_color).unwrap_or(self.paper))
+     }
+ 
+     /// The on-screen colour for a document colour (see [`RenderOptions::dark`]).
+     pub fn ink(&self, c: Rgb) -> Rgb {
++        if c == Rgb::BLACK
++            && let Some(ink) = self.screen_ink
++        {
++            return ink;
++        }
+         if !self.dark {
+             return c;
+         }
+@@ -561,6 +575,13 @@ impl RenderOptions {
+     /// reaches it: no dimmed background is lighter than #4A4A4A.
+     pub fn ink_text(&self, c: Rgb, bg: Option<Rgb>) -> Rgb {
+         let inked = self.ink(c);
++        if let Some(bg) = bg.filter(|_| self.screen_ink.is_some()) {
++            let background = self.ink_bg(bg);
++            if contrast(inked, background) >= 4.5 {
++                return inked;
++            }
++            return if contrast(Rgb::BLACK, background) >= contrast(Rgb::WHITE, background) { Rgb::BLACK } else { Rgb::WHITE };
++        }
+         let Some(bg) = bg.filter(|_| self.dark) else { return inked };
+         let lighter = if c.luma() > inked.luma() { c } else { inked };
+         if contrast(lighter, self.ink_bg(bg)) >= 4.5 { lighter } else { Rgb::WHITE }
+@@ -605,6 +626,8 @@ impl Default for RenderOptions {
+             dark: false,
+             dark_paper: DARK_PAPER,
+             read_paper: None,
++            screen_paper: None,
++            screen_ink: None,
+         }
+     }
+ }
+@@ -1338,6 +1361,26 @@ mod tests {
+     use wordcraft_layout::display::page_display;
+     use wordcraft_layout::{LayoutCache, LayoutOptions, layout};
+ 
++    #[test]
++    fn largo_page_is_display_only_and_keeps_highlight_text_readable() {
++        let d = Document::from_text("A display-only palette");
++        let before = format!("{d:?}");
++        let pages = layout(&d, &mut LayoutCache::new(), &LayoutOptions::default());
++        let page = &pages.pages[0];
++        let stock = RenderOptions::default();
++        let exported = render_page(&d, page, 0.5, &stock);
++        let screen = RenderOptions { screen_paper: Some(Rgb(57, 66, 58)), screen_ink: Some(Rgb(237, 224, 183)), dark: true, ..Default::default() };
++        let shown = render_page(&d, page, 0.5, &screen);
++        assert_eq!(shown.pixel(2, 2), [57, 66, 58, 255]);
++        assert_eq!(screen.ink(Rgb::BLACK), Rgb(237, 224, 183));
++        assert_eq!(before, format!("{d:?}"));
++        assert_eq!(exported.pixels, render_page(&d, page, 0.5, &stock).pixels);
++        assert_eq!(exported.pixel(2, 2), [255, 255, 255, 255]);
++        for bg in [Rgb(255, 255, 0), Rgb::WHITE, Rgb::BLACK] {
++            assert!(contrast(screen.ink_text(Rgb::BLACK, Some(bg)), screen.ink_bg(bg)) >= 4.5);
++        }
++    }
++
+     /// The first and last pixel rows with ink in a black-on-white [`render_text_line`] raster.
+     fn ink_rows(img: &Rendered) -> Option<(usize, usize)> {
+         let w = img.width as usize * 4;
+diff --git a/crates/ui-egui/src/canvas.rs b/crates/ui-egui/src/canvas.rs
+index bb610ba..66e0d1b 100644
+--- a/crates/ui-egui/src/canvas.rs
++++ b/crates/ui-egui/src/canvas.rs
+@@ -778,6 +778,9 @@ pub fn sync_fit_zoom(app: &mut WordApp, scale: f32) {
+ /// Taken once per frame.
+ fn view_key(app: &WordApp, dim_body: bool, hidden: Option<&Pos>) -> u64 {
+     let mut h = std::collections::hash_map::DefaultHasher::new();
++    if let Some(ctx) = &app.ctx {
++        format!("{:?}", crate::largo::palette(ctx)).hash(&mut h);
++    }
+     let v = &app.session.view;
+     (v.marks, app.session.prefs.marks, v.show_markup, v.dark_mode, wordcraft_render::DARK_PAPER, v.hide_ink, v.draw.replay).hash(&mut h);
+     (v.read_mode, v.read_page_color).hash(&mut h);
+@@ -1373,6 +1376,9 @@ pub fn show(app: &mut WordApp, ui: &mut Ui) {
+                 Color32::WHITE
+             };
+             painter.rect_filled(visual_sr, 0.0, paper);
++            if let Some(display_paper) = page_render_options(app, dim_body).screen_paper {
++                painter.rect_filled(visual_sr, 0.0, crate::theme::c32(display_paper));
++            }
+             if tiled {
+                 // Render before painting to keep the frame sharp immediately after an edit or
+                 // zoom. Tiles are fixed to raster-pixel boundaries, independent of scrolling.
+@@ -3623,6 +3629,13 @@ fn page_render_options(app: &WordApp, dim_body: bool) -> wordcraft_render::Rende
+     }
+     opts.display.dim_header = !dim_body;
+     opts.display.dim_body = dim_body;
++    if !app.session.view.read_mode
++        && app.session.doc.settings.page_color.is_none()
++        && app.session.doc.settings.page_picture.is_none()
++        && let Some(ctx) = &app.ctx
++    {
++        crate::largo::screen_options(ctx, &mut opts);
++    }
+     opts
+ }
+ 
+diff --git a/crates/ui-egui/src/lib.rs b/crates/ui-egui/src/lib.rs
+index ccddf1d..5cbc2c2 100644
+--- a/crates/ui-egui/src/lib.rs
++++ b/crates/ui-egui/src/lib.rs
+@@ -63,6 +63,7 @@ pub mod icons;
+ pub mod ink;
+ pub mod keys;
+ pub mod keytips;
++pub mod largo;
+ mod local_time;
+ pub mod mini_toolbar;
+ pub mod objects;
+@@ -2240,10 +2241,12 @@ impl WordApp {
+             },
+             other => other,
+         };
+-        if self.applied_theme != Some(effective) {
++        let theme_changed = self.applied_theme != Some(effective);
++        if theme_changed {
+             theme::apply(ctx, effective);
+             self.applied_theme = Some(effective);
+         }
++        largo::refresh(ctx, effective, theme_changed);
+         // Interface size (#475, #822): egui's zoom factor multiplies the display scale the system
+         // reports (native pixels per point). Auto keeps that scale; a chosen size divides it back
+         // out, so "100%" is one screen pixel per point even where the system's scale is a guess.
+diff --git a/crates/ui-egui/src/theme.rs b/crates/ui-egui/src/theme.rs
+index abd8af3..2f6f695 100644
+--- a/crates/ui-egui/src/theme.rs
++++ b/crates/ui-egui/src/theme.rs
+@@ -435,7 +435,7 @@ impl Tokens {
+         }
+     }
+     pub fn get(ctx: &egui::Context) -> Tokens {
+-        if ctx.global_style().visuals.dark_mode { Tokens::dark() } else { Tokens::light() }
++        crate::largo::tokens(ctx, if ctx.global_style().visuals.dark_mode { Tokens::dark() } else { Tokens::light() })
+     }
+ }
+ 
+@@ -778,7 +778,7 @@ pub fn apply_animations(ctx: &egui::Context, on: bool) {
+ }
+ 
+ /// egui's visuals for one of our palettes.
+-fn visuals(t: &Tokens) -> Visuals {
++pub(crate) fn visuals(t: &Tokens) -> Visuals {
+     let mut v = if t.dark { Visuals::dark() } else { Visuals::light() };
+     v.panel_fill = t.ribbon;
+     v.window_fill = t.menu;
+diff --git a/crates/ui-egui/src/largo.rs b/crates/ui-egui/src/largo.rs
+new file mode 100644
+index 0000000..4cd89d2
+--- /dev/null
++++ b/crates/ui-egui/src/largo.rs
+@@ -0,0 +1,167 @@
++//! Optional, display-only desktop palette. Documents and export options are never edited.
++use egui::{Color32, Context, Id};
++use std::collections::BTreeMap;
++
++#[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize)]
++pub struct Palette {
++    pub enabled: bool,
++    #[serde(default)]
++    pub dark: bool,
++    #[serde(default)]
++    pub colors: BTreeMap<String, String>,
++}
++
++impl Palette {
++    pub fn color(&self, key: &str) -> Option<Color32> {
++        let s = self.colors.get(key)?.strip_prefix('#')?;
++        if s.len() != 6 || !s.is_ascii() {
++            return None;
++        }
++        let n = u32::from_str_radix(s, 16).ok()?;
++        Some(Color32::from_rgb((n >> 16) as u8, (n >> 8) as u8, n as u8))
++    }
++    fn valid(&self) -> bool {
++        !self.enabled
++            || [
++                "background",
++                "foreground",
++                "accent",
++                "on_accent",
++                "secondary",
++                "tertiary",
++                "hover",
++                "outline",
++                "outline_variant",
++                "shadow",
++                "muted",
++                "lighter_background",
++                "error",
++                "success",
++                "warning",
++            ]
++            .iter()
++            .all(|key| self.color(key).is_some())
++    }
++}
++
++fn id() -> Id {
++    Id::new("project-largo-palette")
++}
++
++pub fn palette(ctx: &Context) -> Option<Palette> {
++    ctx.data(|d| d.get_temp::<Option<Palette>>(id()).flatten())
++}
++
++pub fn tokens(ctx: &Context, mut t: crate::theme::Tokens) -> crate::theme::Tokens {
++    let Some(p) = palette(ctx) else { return t };
++    let c = |key, fallback| p.color(key).unwrap_or(fallback);
++    t.dark = p.dark;
++    t.title_bar = c("shadow", t.title_bar);
++    t.ribbon = c("background", t.ribbon);
++    t.tab_strip = t.title_bar;
++    t.canvas = t.title_bar;
++    t.panel = c("lighter_background", t.panel);
++    t.border = c("outline_variant", t.border);
++    t.border_strong = c("outline", t.border_strong);
++    t.text = c("foreground", t.text);
++    t.text_dim = c("muted", t.text_dim);
++    t.text_disabled = t.text_dim;
++    t.icon = t.text;
++    t.hover = c("hover", t.hover);
++    t.pressed = t.hover;
++    t.checked = t.hover;
++    t.accent = c("accent", t.accent);
++    t.on_accent = c("on_accent", t.on_accent);
++    // The File sidebar draws white ink upstream: use a sufficiently dark surface.
++    t.nav = if p.dark { t.title_bar } else { Color32::from_rgb(32, 39, 36) };
++    t.accent_text = c("secondary", t.accent_text);
++    t.input = t.ribbon;
++    t.input_border = t.border_strong;
++    t.group_label = t.text_dim;
++    t.ruler = t.panel;
++    t.ruler_margin = t.ribbon;
++    t.ruler_tick = t.text_dim;
++    t.status_bar = t.ribbon;
++    t.selection = t.accent.gamma_multiply(0.32);
++    t.find_highlight = c("warning", t.find_highlight).gamma_multiply(0.4);
++    t.balloon = t.panel;
++    t.markup_area = t.canvas;
++    t.markup_edge = t.border;
++    t.resolved_text = c("success", t.resolved_text);
++    t.menu = t.panel;
++    t.blue = c("secondary", t.blue);
++    t.red = c("error", t.red);
++    t.green = c("success", t.green);
++    t.orange = c("warning", t.orange);
++    t
++}
++
++/// Bounded one-second polling, scheduled only in the opted-in application process.
++pub fn refresh(ctx: &Context, appearance: crate::theme::Appearance, force: bool) {
++    #[cfg(not(target_arch = "wasm32"))]
++    {
++        use std::io::Read;
++        let Ok(path) = std::env::var("WORDCRAFT_PALETTE") else { return };
++        let now = ctx.input(|i| i.time);
++        let check_id = Id::new("project-largo-poll");
++        let next = ctx.data(|d| d.get_temp::<f64>(check_id)).unwrap_or(0.0);
++        if !force && now < next {
++            return;
++        }
++        ctx.data_mut(|d| d.insert_temp(check_id, now + 1.0));
++        ctx.request_repaint_after(std::time::Duration::from_secs(1));
++        let mut text = String::new();
++        let parsed = std::fs::File::open(path).ok().and_then(|f| {
++            f.take(32769).read_to_string(&mut text).ok()?;
++            if text.len() > 32768 {
++                return None;
++            }
++            let p: Palette = serde_json::from_str(&text).ok()?;
++            p.valid().then_some(p)
++        });
++        // Malformed input keeps the last known good palette. A disabled record restores stock.
++        let Some(parsed) = parsed else { return };
++        let active = parsed.enabled.then_some(parsed);
++        if force || palette(ctx) != active {
++            ctx.data_mut(|d| d.insert_temp(id(), active.clone()));
++            crate::theme::apply(ctx, appearance);
++            if let Some(p) = active {
++                ctx.set_theme(if p.dark { egui::ThemePreference::Dark } else { egui::ThemePreference::Light });
++                let t = crate::theme::Tokens::get(ctx);
++                let mut v = crate::theme::visuals(&t);
++                v.selection.bg_fill = t.accent;
++                v.selection.stroke = egui::Stroke::new(1.0, t.on_accent);
++                ctx.set_visuals_of(egui::Theme::Light, v.clone());
++                ctx.set_visuals_of(egui::Theme::Dark, v);
++            }
++            ctx.request_repaint();
++        }
++    }
++    #[cfg(target_arch = "wasm32")]
++    let _ = (ctx, appearance, force);
++}
++
++pub fn screen_options(ctx: &Context, opts: &mut wordcraft_render::RenderOptions) {
++    if let Some(p) = palette(ctx) {
++        let rgb = |c: Color32| wordcraft_doc::Rgb(c.r(), c.g(), c.b());
++        opts.screen_paper = p.color("hover").map(rgb);
++        opts.screen_ink = p.color("foreground").map(rgb);
++        opts.dark = p.dark;
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    #[test]
++    fn palette_rejects_incomplete_and_malformed_colors() {
++        let mut p = Palette { enabled: true, dark: true, colors: BTreeMap::new() };
++        assert!(!p.valid());
++        p.colors.insert("background".into(), "#éabcd".into());
++        assert!(p.color("background").is_none());
++        p.colors.insert("background".into(), "#202724".into());
++        assert_eq!(p.color("background"), Some(Color32::from_rgb(32, 39, 36)));
++        p.enabled = false;
++        assert!(p.valid());
++    }
++}

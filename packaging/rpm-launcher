@@ -1,0 +1,4 @@
+#!/usr/bin/python3
+"""Launch the native Project Largo package."""
+import runpy
+runpy.run_path('/usr/share/project-largo/package_entry.py', run_name='__main__')

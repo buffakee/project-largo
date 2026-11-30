@@ -1,0 +1,10 @@
+#!/usr/bin/python3
+"""Compatibility command for a package-managed Largo account."""
+from pathlib import Path
+import os
+import sys
+
+entry = Path('/usr/share/project-largo/package_entry.py')
+if not entry.is_file():
+    raise SystemExit('The Project Largo RPM has been removed. Reinstall it to launch Largo; personal theme settings remain.')
+os.execv('/usr/bin/python3', ['/usr/bin/python3', str(entry), *sys.argv[1:]])

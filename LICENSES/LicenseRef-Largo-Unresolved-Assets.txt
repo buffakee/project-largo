@@ -1,0 +1,17 @@
+LicenseRef-Largo-Unresolved-Assets
+
+This reference is NOT a redistribution license or permission grant.
+
+It labels separately licensed artwork and incomplete collection/contribution
+attribution recorded in THIRD_PARTY.md. Valve's exact wallpaper source and its
+non-commercial fan-art provision are now referenced separately; fifty wallpaper
+files are byte-identical to Omarchy history under its declared repository license.
+This reference does not itself resolve remaining attribution or broaden any terms.
+
+Default local-proof artifacts are not release attachments. The explicitly
+requested GitHub beta retains the documented assets with their separate terms
+and notices; it does not assert COPR eligibility or relicense artwork as GPL.
+Unrestricted/COPR publication still requires compatible rights for every asset.
+
+The known licenses for other source, palette, icon and cursor material remain
+in effect and are retained in this directory and the appearance source archives.

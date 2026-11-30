@@ -1,59 +1,152 @@
-# Building and publishing the Alpha
+# Fedora RPM build and publication
 
-Repository: `buffakee/project-largo-alpha` (private). This is separate from the
-earlier preservation repository, `buffakee/project-largo`.
+## Beta 1 publication
 
-The first prerelease is **v0.1.0-alpha.1**. This is a source kit, not a compiled
-Linux binary or distro package. Original runtime code/assets are recorded in
-`UPSTREAM_SNAPSHOT.json`; initial versioning is in `VERSION`.
+Version `0.2.0-beta.1` is the first explicitly requested **GitHub prerelease**.
+Build its unsigned RPM/SRPM with `python3 tools/build-rpm.py --github-beta --release 2`.
+The reviewed beta retains separate artwork attribution and terms in THIRD_PARTY.md;
+it is not a claim of unrestricted distribution or COPR eligibility. The earlier
+`0.2.0~dev` artifacts remain local-only proofs and are not release attachments.
 
-## Validate a candidate
+After committing the reviewed candidate, `tools/build-alpha.py` (legacy tool name)
+builds a beta source kit from Git HEAD, including a per-file SHA256 manifest.
+`tools/check-alpha.py` validates it and runs the extracted suite. Publish the RPM,
+SRPM, source kit and combined SHA256SUMS under tag `v0.2.0-beta.1`, marked prerelease.
+No public DNF/COPR repository or automatic update service is claimed by this beta.
+The older proof/repository assessment below records its original scope.
 
-```bash
-python3 -m unittest discover -s tests -v
-python3 tools/check-render.py
-python3 tools/check-appearance.py
-python3 tools/check-picker.py
-python3 tools/check-gdm.py
-python3 tools/check-office.py
-```
+## Current status
 
-The last five checks require the documented local native dependencies and do not
-run in the default Ubuntu source-only CI job. Read DEVELOPMENT.md for isolation
-and evidence limits. Update Alpha notes with actual results rather than inferring
-interactive or Flatpak support from a source test.
+The unified source is `buffakee/project-largo`; the beta tag identifies its release
+commit. The older Alpha tag/archive remains historical source, not the current
+native package. Development branches are not automatically released.
 
-## Build from a committed candidate
+Native **local-only, unsigned** RPM/SRPM proofs are now buildable. They declare
+the combined GTK/Qt dependencies, install application code/resources under
+`/usr/share/project-largo`, and provide `/usr/bin/project-largo`, the same desktop
+ID and AppStream metadata. No package scriptlet changes a user's home or runs
+application setup as root.
+The RPM also requires Fedora's User Themes extension package. Enabling the
+extension is a user-session action, not a privileged RPM scriptlet; a new Shell
+session may be needed for discovery on a fresh desktop.
 
-Keep `VERSION`, the release tag and Alpha notes consistent. Review status/diff,
-commit only intended source files and push the candidate to this existing repo.
-Then, from a clean checkout:
+**Do not upload the older local-proof RPM or SRPM as release builds.** `THIRD_PARTY.md` records separate
+wallpaper/community-template provenance. The RPM uses an explicit
+`LicenseRef-Largo-Unresolved-Assets`; it does not assign those files a license.
+The builder's unrestricted/COPR `--publishable` mode deliberately refuses. Resolve the rights, or
+remove/replace the affected content and update manifests before publication.
 
-```bash
-python3 tools/build-alpha.py
-python3 tools/check-alpha.py dist/project-largo-alpha-0.1.0-alpha.1.tar.gz
-```
+## Build local proofs
 
-The builder uses `git archive HEAD`, giving the source kit one versioned top-level
-directory. It excludes ignored files, Git history, runtime state and local caches.
-It writes the archive and `SHA256SUMS` under ignored `dist/`. Rebuilding the same
-commit with the same Git/Python/compression toolchain produces the same checksum.
-
-The archive check validates member paths/content, extracts into a disposable
-directory, performs an installer dry-run and runs the unit suite there. A source
-kit check is separate from an interactive clean-machine install.
-
-## Publish the prerelease
-
-After the candidate's checks and GitHub Actions pass, and publication is requested:
+Required build tools: Fedora `rpm-build`, Python and the normal validation tools.
+Builds do not install dependencies or contact a publishing service.
 
 ```bash
-gh release create v0.1.0-alpha.1 \
-  dist/project-largo-alpha-0.1.0-alpha.1.tar.gz dist/SHA256SUMS \
-  --repo buffakee/project-largo-alpha --target main --prerelease \
-  --title "Project Largo Alpha 1" --notes-file ALPHA_NOTES.md
+python3 -B tools/build-rpm.py --release 1
+python3 -B tools/build-rpm.py --release 2
 ```
 
-For later Alphas, bump the version/tag/notes and retain earlier releases. Do not
-change visibility, replace a published asset/tag or create another repository as
-part of normal iteration. Source and third-party licenses/notices remain intact.
+The builder snapshots an explicit working-tree allowlist so uncommitted
+development can be tested without committing it. Git metadata, machine reports,
+private profiles, build directories and authentication files are not included.
+Publication must instead use a reviewed, committed/tagged source.
+
+Outputs are under `dist/rpm/`; full build logs are under `build/rpm/RELEASE/`.
+The source version `0.2.0-dev` maps to RPM version `0.2.0~dev`. Increment RPM
+Release for packaging changes; bump the application version for releases.
+
+## Validate
+
+```bash
+LARGO_NATIVE_PARITY=1 LARGO_NATIVE_CORE_CHECK=1 python3 -B -m unittest discover -s tests
+python3 -B tools/check-picker.py
+desktop-file-validate packaging/oma-themes.desktop
+appstreamcli validate --no-net packaging/io.github.buff.OmaThemes.metainfo.xml
+bash tools/check-rpm.sh dist/rpm/OLD.noarch.rpm dist/rpm/NEW.noarch.rpm --gui /tmp
+python3 -B tools/check-rpm-container.py dist/rpm/OLD.noarch.rpm dist/rpm/NEW.noarch.rpm
+```
+
+Replace OLD/NEW with the actual artifact filenames. The namespace check installs,
+upgrades and erases real RPMs in a disposable database/root. It bypasses dependency
+resolution there and checks first-account GUI preparation, source conflicts,
+retry, preserved settings and authoritative package code. It requires permitted
+unprivileged user namespaces. It does not install to the host.
+
+The rootless-container check pulls official Fedora 44, creates a disposable
+unsigned local test repository, resolves the package's actual dependencies,
+performs normal-user setup and a DNF repository upgrade, and checks update
+discovery before/after. Only local RPM artifacts are mounted, read-only. SELinux
+labels are disabled for this one rootless test container to avoid relabeling
+workspace files. No host repository or package is changed. Local signature
+checking is disabled only in the disposable unsigned test repository, never in
+the production updater.
+
+The real desktop GNOME Software click-through, production signature trust and
+public repository enrollment still need verification before advertising the
+finished installation experience. A container is not a physical GNOME login.
+
+## Account migration and upgrades
+
+The system payload is authoritative. First launch prepares the calling user's
+deployment and records the package build ID. A changed build triggers the same
+journaled migration, preserving appearance selections and wallpaper memory.
+Unchanged files are not rewritten. Conflicting local edits stop preparation;
+Largo does not silently execute a stale cached engine instead.
+
+Some compatibility/helper source copies remain under the legacy user paths for
+existing application launch routes and Niri hooks. These are managed deployments,
+not independent development sources. The normal RPM application executes the
+system payload; package updates automatically refresh the user deployment.
+
+Updated source-install launchers detect a root-owned native package automatically.
+Older Alpha launchers that predate that bridge can shadow the system desktop
+entry. Their one-time migration is:
+
+```bash
+/usr/bin/project-largo --prepare-user
+```
+
+This updates existing user launchers while retaining the same application ID.
+Subsequent package updates need no source checkout or installer command.
+
+Package removal removes the system application but intentionally retains personal
+configuration, palettes and helper deployments. User menu/autostart entries have
+`TryExec` guards and cannot resurrect a removed package from cached source.
+Restore integration journals/Vanilla and disable the wallpaper listener first if
+the user wants appearance setup undone, rather than merely removing the app.
+
+## Production update delivery
+
+Use a signed Fedora RPM repository. COPR is the initial candidate build/hosting
+service after asset eligibility is resolved; no COPR project or credentials were
+created by this implementation. Its licensing rules apply to both source and
+binary content. Self-hosted signed repository metadata is another backend for
+the same package/update mechanism if needed, not a second application format.
+
+Before launch:
+
+1. Resolve/exclude the recorded unlicensed content and update notices/manifests.
+2. Build from a reviewed GitHub tag and repeat the checks above.
+3. Configure a signed repository for the explicitly supported Fedora release.
+4. Verify fresh installation and the one-time update-source enrollment in GNOME
+   Software on a real supported desktop.
+5. Keep a previous known-good RPM/SRPM, release notes, source and checksums.
+   Verify downgrade together with account-data recovery; package downgrade alone
+   is not a guarantee of configuration rollback.
+
+Largo's **Updates** window checks configured DNF repositories, shows installed and
+available versions, links release notes, and requests an authenticated upgrade of
+`project-largo` plus required dependencies. It does not request a full system
+upgrade, fetch/run release scripts or enable arbitrary repositories. A missing
+repository is reported explicitly, never as "up to date".
+
+After successful package verification, **Reopen Largo** remains available even
+after another update check; appearance mutation is disabled until reopening so
+old running code does not change new-version configuration. On restart, user
+preparation runs without administrator privileges. Normal GNOME Software updates
+use the same RPM/repository and version tracking.
+
+Do not run two independent updaters over the same installation. Source/manual
+installations remain supported for development and report that they are not
+RPM-managed. GitHub publishing, signing and repository enrollment remain explicit
+release tasks, not side effects of local builds.
