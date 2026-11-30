@@ -8,7 +8,7 @@ from [Beta 1](https://github.com/buffakee/project-largo/releases/tag/v0.2.0-beta
 verify `SHA256SUMS`, then install with Fedora's package manager:
 
 ```bash
-sudo dnf install ./project-largo-0.2.0~beta.1-2.fc44.noarch.rpm
+sudo dnf install ./project-largo-0.2.0.beta.1-2.fc44.noarch.rpm
 ```
 
 Open Largo, complete setup and enable User Themes in your GNOME session before

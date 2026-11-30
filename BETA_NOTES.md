@@ -23,11 +23,13 @@ trademarks remain their property; artwork terms are separate from Largo's GPL co
 Download the `.noarch.rpm` asset. A terminal fallback for native installation is:
 
 ```bash
-sudo dnf install ./project-largo-0.2.0~beta.1-2.fc44.noarch.rpm
+sudo dnf install ./project-largo-0.2.0.beta.1-2.fc44.noarch.rpm
 ```
 
 This beta RPM is **unsigned**. Its SHA256 is provided in `SHA256SUMS`; a checksum
-is not a signing identity. Dependencies come from Fedora. Open Project Largo,
+is not a signing identity. GitHub filenames use dots where the RPM's internal
+version uses a tilde; DNF reads the correct version from the package header.
+Dependencies come from Fedora. Open Project Largo,
 complete Set up / Refresh integrations, enable the GNOME User Themes extension
 in your session, then choose a palette. A fresh login may be needed for extension
 discovery. Source/manual installation remains available in the source archive.

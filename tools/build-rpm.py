@@ -102,7 +102,10 @@ def main():
     output.mkdir(parents=True, exist_ok=True)
     for directory in ('RPMS', 'SRPMS'):
         for path in (build / directory).rglob('*.rpm'):
-            shutil.copy2(path, output / path.name)
+            # GitHub normalizes '~' in asset names to '.'. The RPM header keeps
+            # its correct prerelease ordering; download names stay predictable.
+            name = path.name.replace('~', '.') if args.github_beta else path.name
+            shutil.copy2(path, output / name)
     print('UNSIGNED GitHub beta; see BETA_NOTES.md and separate artwork terms.' if args.github_beta else
           'LOCAL-ONLY, UNSIGNED packaging proof. Do not upload RPM or SRPM.')
     print('Build:', metadata['build_id'])
