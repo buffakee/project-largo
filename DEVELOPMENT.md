@@ -4,6 +4,10 @@
 
 - `src/engine.py`: rendering, GNOME settings, application refresh hooks, transactions and CLI.
 - `src/picker.py`: GTK4/libadwaita theme picker.
+- `src/picker_appearance.py`: process-local live picker CSS and native Vanilla colour definitions.
+- `src/preview.py`, `src/preview_worker.py`, `src/preview_ui.py`: draft-based isolated native GTK4/Qt6 preview rendering and selection-driven picker pane. See [preview notes](PREVIEW_NOTES.md).
+- `src/palette_operations.py`: durable core publication and conflict-aware interrupted-operation recovery.
+- `src/palette_results.py`: plain-language outcome classification shared by UI and CLI.
 - `src/vanilla.py`: stock Light/Dark and reversible suspension of custom overrides.
 - `src/wallpaper.py`: per-preset memory and event-driven GNOME listener.
 - `src/appearance.py`: bundled asset validation, one-time cursor/icon enrollment, selective restoration and default wallpapers.
@@ -21,6 +25,7 @@
 - `extras/advanced/` and `tools/setup-advanced.py`: pinned GTK4, WordCraft and OpenCode desktop recipes and read-only checks; no automatic runtime installation or capability attestation.
 - `install.py`: read-only ownership preflight, durable publication journal, source provenance and guarded reinstall/removal.
 - `package_entry.py`, `packaging/`, `tools/build-rpm.py`: native RPM payload, first-account preparation and local build policy. No root per-user package scriptlets.
+- `packaging/rpm_installer.py`, `tools/build-rpm-installer.py`: release-companion graphical install/update UI and native launcher bundle; only fixed-path Fedora DNF is elevated. The expected RPM identity and hash are embedded in the launcher.
 - `src/updates.py`: package-manager update discovery/transaction verification; source installations and missing repositories are reported explicitly.
 - `desktop/`: desktop/service templates; the installer fills the user's home path.
 - `tests/`: isolated packaging, recovery and color-role tests.
@@ -30,6 +35,13 @@ All Markdown files here are project documentation. Machine-specific preservation
 
 ## Checks
 
+Beta 2's palette-operation behaviour is documented in [PHASE2_NOTES.md](PHASE2_NOTES.md).
+Focused checks are `tests/test_palette_operations.py`, `tests/test_palette_flow.py`
+and `tests/test_phase2_results.py`. `tools/check-picker.py` covers the readable UI
+and recovery gating without real administrator operations. Run
+`python3 -B tools/check-picker-live.py --output build/picker-live` for a persistent
+private GTK widget/pixel check; container `--picker-live` verifies stock GTK4.
+
 `src/dependencies.py` performs read-only Fedora/RPM detection and invokes only
 fixed-path DNF through pkexec for a reviewed package list. It never elevates a
 Largo Python script. Keep `PACKAGES` and `requirements-fedora.txt` synchronized.
@@ -37,7 +49,9 @@ Default tests mock RPM and authenticated installation; `tools/check-picker.py`
 uses a disposable Broadway display to exercise offer/cancel/auth failure/package
 failure/success/continue paths. Those UI tests never install real system packages.
 
-Combined consolidation results: **197 tests passed, no skips**, with
+Beta 2 combined source candidate: **238 tests passed, no skips**, with
+`LARGO_NATIVE_PARITY=1 LARGO_NATIVE_CORE_CHECK=1`, plus the isolated picker and
+21-preset native preview/UI checks. Published Hotfix 2 baseline: **208 tests**, with
 `LARGO_NATIVE_PARITY=1 LARGO_NATIVE_CORE_CHECK=1`, plus
 **38 native GDM stylesheet checks**. GTK sandbox tests use disposable overrides. The
 current inventory is 19 custom palettes / 21 presets / 55 wallpapers / 18 defaults.

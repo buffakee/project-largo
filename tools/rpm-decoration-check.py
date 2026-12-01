@@ -271,6 +271,13 @@ def main():
                 if status['results'][0]['state'] != 'Ready':
                     raise RuntimeError('Fresh native Zed process did not establish readiness: ' + json.dumps(status))
                 print('LARGO-PASS: native Zed restart notice and verified reopen to %s (%.1f%% palette surfaces)' % (name, fraction * 100))
+        if os.environ.get('PICKER_LIVE') == '1':
+            wayland = [p for p in runtime.glob('wayland-*') if p.is_socket()]
+            if len(wayland) != 1:
+                raise RuntimeError('Cannot identify private Wayland socket for Largo')
+            picker_env = dict(env, WAYLAND_DISPLAY=wayland[0].name, GDK_BACKEND='wayland', GSK_RENDERER='cairo')
+            subprocess.run(['/usr/bin/python3', '-B', '/checks/check-picker-live.py', '--installed', '--native'],
+                           env=picker_env, check=True, timeout=180)
     except Exception:
         if log.exists():
             print(log.read_text()[-8000:], file=sys.stderr)

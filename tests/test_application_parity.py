@@ -680,6 +680,12 @@ def installed_worker():
     shell = Mock()
     shell.get_string.return_value = ''
     shell.get_value.return_value = GLib.Variant('s', '')
+    shell_values = {}
+    shell.get_user_value.side_effect = lambda key: shell_values.get(key)
+    shell.get_value.side_effect = lambda key: shell_values.get(key, GLib.Variant('s', ''))
+    shell.get_string.side_effect = lambda key: shell_values.get(key, GLib.Variant('s', '')).unpack()
+    shell.set_value.side_effect = lambda key, value: shell_values.__setitem__(key, value) or True
+    shell.reset.side_effect = lambda key: shell_values.pop(key, None)
     objects = {engine.SCHEMA: Gio.Settings.new(engine.SCHEMA),
                'org.gnome.desktop.background': Gio.Settings.new('org.gnome.desktop.background'),
                'org.gnome.shell.extensions.user-theme': shell}

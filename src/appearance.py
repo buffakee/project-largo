@@ -196,8 +196,14 @@ def default_wallpaper(engine, name):
     from gi.repository import Gio
     obj = Gio.Settings.new('org.gnome.desktop.background')
     for key in ('picture-uri', 'picture-uri-dark'):
-        obj.set_string(key, image.as_uri())
-    obj.set_string('picture-options', 'zoom')
+        if hasattr(engine, 'set_string'):
+            engine.set_string('org.gnome.desktop.background', key, image.as_uri())
+        else:
+            obj.set_string(key, image.as_uri())
+    if hasattr(engine, 'set_string'):
+        engine.set_string('org.gnome.desktop.background', 'picture-options', 'zoom')
+    else:
+        obj.set_string('picture-options', 'zoom')
     return True
 
 
@@ -209,4 +215,7 @@ def enroll_icons(engine):
     obj = Gio.Settings.new(SCHEMA)
     # Preserve deliberately selected third-party themes after initial setup.
     if obj.get_string('icon-theme') == 'Adwaita':
-        obj.set_string('icon-theme', PACKAGE_ICONS if shared_assets() else ICONS)
+        if hasattr(engine, 'set_string'):
+            engine.set_string(SCHEMA, 'icon-theme', PACKAGE_ICONS if shared_assets() else ICONS)
+        else:
+            obj.set_string('icon-theme', PACKAGE_ICONS if shared_assets() else ICONS)

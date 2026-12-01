@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.2.0-beta.2 — Beta 2 — 2026-12-01
+
+- Preview the selected preset with isolated native GTK4/libadwaita and Qt6/Fusion
+  widget samples before applying it; enlarge samples and adapt to narrow windows.
+  Include the Fedora PyQt6 runtime dependency. Preview does not change the desktop.
+- Add a graphical installer ZIP containing the matching RPM and native launcher,
+  with pinned checksum/identity, normal Fedora DNF authentication, update/reinstall
+  detection and installation verification. This avoids the external GNOME Software
+  local-RPM authorization regression without modifying GNOME Software or polkit.
+
+- Journal desktop file/settings intent and core commit durably; recover interrupted
+  custom, Vanilla and resumption changes without overwriting later user edits.
+- Keep a committed desktop palette when optional app refresh fails/interruption
+  occurs, and offer targeted retries, readiness refresh and retained-journal recovery.
+- Distinguish selected/applied presets and show friendly app names/next actions;
+  put backend paths, identifiers and backup commands under Details.
+- Explain optional login-screen support separately from app theme setup; correct
+  the misleading GDM installation message and expose recoverable structured results.
+- Reload Largo's own process-local CSS provider live, including native stock
+  light/dark colours, and remove the extra Niri/Noctalia header sentence.
+- Retain all Beta 1 hotfixes and add a shared parallel-work/release handoff protocol.
+  See [BETA2_NOTES.md](BETA2_NOTES.md) for upgrading and the verification boundaries.
+
 ## 0.2.0-beta.1.2 — Beta 1 Hotfix 2 — 2026-12-01
 
 - Run initial Bibata enrollment for a genuinely fresh RPM account instead of

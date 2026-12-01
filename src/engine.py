@@ -23,12 +23,15 @@ HOME = Path.home()
 ROOT = Path(__file__).resolve().parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
+import palette_operations
+import palette_results
 NOCTALIA = HOME / '.config/noctalia'
 STATE = HOME / '.local/state/oma-theme'
 INSTALL = STATE / 'baseline'
 EXTENSION = 'user-theme@gnome-shell-extensions.gcampax.github.com'
 RESOURCE = '/usr/share/gnome-shell/gnome-shell-theme.gresource'
 SCHEMA = 'org.gnome.desktop.interface'
+ACTIVE_OPERATION = None
 
 
 def run(args, **kwargs):
@@ -43,24 +46,69 @@ def load_module(name, path):
     return module
 
 
-def atomic(path, content):
+def atomic(path, content, mode=None):
     """Preserve writable symlink targets and avoid unchanged writes."""
     path = Path(path)
+    content = content.encode() if isinstance(content, str) else content
+    if ACTIVE_OPERATION is not None and ACTIVE_OPERATION.data['phase'] == 'core':
+        return ACTIVE_OPERATION.write(path, content, mode)
     if path.is_symlink():
         path = path.resolve(strict=True)
-    content = content.encode() if isinstance(content, str) else content
-    if path.exists() and path.read_bytes() == content:
+    actual_mode = path.stat().st_mode & 0o777 if path.exists() else 0o644
+    if path.exists() and path.read_bytes() == content and (mode is None or mode == actual_mode):
         return False
-    path.parent.mkdir(parents=True, exist_ok=True)
-    fd, temporary = tempfile.mkstemp(prefix='.' + path.name, dir=path.parent)
-    try:
-        os.fchmod(fd, path.stat().st_mode & 0o777 if path.exists() else 0o644)
-        with os.fdopen(fd, 'wb') as stream:
-            stream.write(content)
-        os.replace(temporary, path)
-    finally:
-        Path(temporary).unlink(missing_ok=True)
+    palette_operations.durable_write(path, content, actual_mode if mode is None else mode)
     return True
+
+
+def remove(path):
+    path = Path(path)
+    if not path.exists() and not path.is_symlink():
+        return False
+    if ACTIVE_OPERATION is not None and ACTIVE_OPERATION.data['phase'] == 'core':
+        return ACTIVE_OPERATION.write(path, None)
+    palette_operations.durable_write(path, None)
+    return True
+
+
+def get_user_setting(schema, key):
+    value = settings_objects()[schema].get_user_value(key)
+    return value.print_(True) if value is not None else None
+
+
+def put_user_setting(schema, key, value):
+    from gi.repository import Gio, GLib
+    obj = settings_objects()[schema]
+    if value is None:
+        obj.reset(key)
+    elif not obj.set_value(key, GLib.Variant.parse(None, value, None, None)):
+        raise ValueError('Desktop setting is not writable: ' + schema + ':' + key)
+    Gio.Settings.sync()
+
+
+def set_value(schema, key, value):
+    serialized = value.print_(True) if value is not None else None
+    if ACTIVE_OPERATION is not None and ACTIVE_OPERATION.data['phase'] == 'core':
+        ACTIVE_OPERATION.setting(schema, key, serialized)
+    else:
+        put_user_setting(schema, key, serialized)
+
+
+def set_string(schema, key, value):
+    from gi.repository import GLib
+    set_value(schema, key, GLib.Variant('s', value))
+
+
+def planned_bytes(path, default=None):
+    path = Path(path)
+    if ACTIVE_OPERATION is not None and ACTIVE_OPERATION.data['phase'] == 'core':
+        ACTIVE_OPERATION.expect_file(path)
+    return path.read_bytes() if path.exists() else default
+
+
+def planned_text(path, default=''):
+    value = planned_bytes(path)
+    return value.decode() if value is not None else default
 
 
 def palettes():
@@ -121,7 +169,7 @@ def niri_selection():
 
 def selection():
     path = STATE / 'gnome.json'
-    return json.loads(path.read_text()) if path.exists() else {'palette': 'oma Gruvbox'}
+    return json.loads(planned_text(path)) if path.exists() else {'palette': 'oma Gruvbox'}
 
 
 def shell_css(tokens, stock, panel_background_role='shadow', panel_background=None,
@@ -335,19 +383,9 @@ def stage_palette(name, directory, desktop='gnome'):
             if not isinstance(color, str) or not re.fullmatch(r'#[\da-fA-F]{6}', color):
                 raise ValueError('Invalid icon color: ' + str(color))
             text = json.dumps({'accent': color}, indent=2) + '\n'
-        if mode == 'light' and template.name in ('roles-gtk3.css', 'roles-gtk4.css'):
-            # Filled controls retain primary/on-primary; standalone ink must be dark.
-            text += f'''\n/* Light-palette ink accents; retain pastel filled actions. */
-@define-color accent_color {tokens['terminal_normal_magenta']};
-@define-color link_color {tokens['terminal_normal_magenta']};
-@define-color visited_link_color {tokens['terminal_normal_blue']};
-@define-color theme_selected_bg_color {tokens['primary']};
-*:link, link, button.link {{ color: {tokens['terminal_normal_magenta']}; }}
-*:visited {{ color: {tokens['terminal_normal_blue']}; }}
-*:{'focus' if template.name == 'roles-gtk3.css' else 'focus-visible'} {{ outline-color: {tokens['outline']}; }}
-'''
-            if template.name == 'roles-gtk4.css':
-                text += f":root {{ --accent-color: {tokens['terminal_normal_magenta']}; }}\n"
+        if template.name in ('roles-gtk3.css', 'roles-gtk4.css'):
+            text = load_module('largo_renderer', ROOT / 'renderer.py').gtk_css(
+                text, tokens, mode, 3 if template.name == 'roles-gtk3.css' else 4)
         # Native validators must inspect the exact artifact that will be published.
         path.write_text(text)
         if '{{' in text:
@@ -376,11 +414,11 @@ def stage_palette(name, directory, desktop='gnome'):
     if fastfetch.exists():
         adapter = load_module('oma_fastfetch', NOCTALIA / 'role-adapters/fastfetch.py')
         colors = json.loads(outputs[HOME / '.config/fastfetch/themes/noctalia.jsonc'])
-        outputs[fastfetch] = adapter.merge(fastfetch.read_text(), colors).encode()
+        outputs[fastfetch] = adapter.merge(planned_text(fastfetch), colors).encode()
     starship = Path(os.environ.get('STARSHIP_CONFIG', HOME / '.config/starship.toml')).expanduser()
     starship_palette = HOME / '.cache/noctalia/starship-palette.toml'
     if starship.exists() and starship_palette in outputs:
-        text = starship.read_text()
+        text = planned_text(starship)
         pattern = r'(?ms)(^# >>> NOCTALIA STARSHIP PALETTE >>>\n).*?(^# <<< NOCTALIA STARSHIP PALETTE <<<$)'
         updated, count = re.subn(pattern, lambda match: match[1] + outputs[starship_palette].decode().rstrip() + '\n' + match[2], text)
         if count == 1:
@@ -457,7 +495,7 @@ def restore_settings(values):
     for schema, keys in values.items():
         obj = settings_objects()[schema]
         for key, value in keys.items():
-            obj.set_value(key, GLib.Variant.parse(None, value, None, None))
+            set_value(schema, key, GLib.Variant.parse(None, value, None, None))
     Gio.Settings.sync()
 
 
@@ -477,11 +515,11 @@ def snapshot(directory, paths):
         index = len(records)
         exists = target.is_file()
         if exists:
-            shutil.copy2(target, directory / str(index))
+            atomic(directory / str(index), target.read_bytes(), mode=0o600)
         records.append({'path': str(target), 'exists': exists, 'file': str(index)})
-    manifest.write_text(json.dumps(records, indent=2))
+    atomic(manifest, json.dumps(records, indent=2), mode=0o600)
     if not (directory / 'settings.json').exists():
-        (directory / 'settings.json').write_text(json.dumps(capture_settings(), indent=2))
+        atomic(directory / 'settings.json', json.dumps(capture_settings(), indent=2), mode=0o600)
 
 
 def restore_snapshot(directory):
@@ -504,12 +542,12 @@ def appearance(tokens, name, desktop, restore=False):
     settings = settings_objects()
     obj = settings[SCHEMA]
     mode = palette_mode(name)
-    obj.set_string('gtk-theme', 'adw-gtk3' if mode == 'light' else 'adw-gtk3-dark')
-    obj.set_string('color-scheme', 'prefer-' + mode)
+    set_string(SCHEMA, 'gtk-theme', 'adw-gtk3' if mode == 'light' else 'adw-gtk3-dark')
+    set_string(SCHEMA, 'color-scheme', 'prefer-' + mode)
     setting = load_module('oma_vanilla_settings', ROOT / 'vanilla.py').setting
     for version in (3, 4):
         path = HOME / f'.config/gtk-{version}.0/settings.ini'
-        text = path.read_text() if path.exists() else '[Settings]\n'
+        text = planned_text(path, '[Settings]\n')
         text = setting(text, 'gtk-application-prefer-dark-theme', 'false' if mode == 'light' else 'true', 'Settings')
         if version == 3:
             text = setting(text, 'gtk-theme-name', 'adw-gtk3' if mode == 'light' else 'adw-gtk3-dark', 'Settings')
@@ -518,25 +556,25 @@ def appearance(tokens, name, desktop, restore=False):
     accents = {'blue': '#3584e4', 'teal': '#2190a4', 'green': '#3a944a', 'yellow': '#c88800',
                'orange': '#ed5b00', 'red': '#e62d42', 'pink': '#d56199', 'purple': '#9141ac', 'slate': '#6f8396'}
     closest = min(accents, key=lambda key: sum((a - b) ** 2 for a, b in zip(rgb(tokens['primary']), rgb(accents[key]))))
-    obj.set_string('accent-color', closest)
+    set_string(SCHEMA, 'accent-color', closest)
     if desktop == 'gnome':
         theme = settings['org.gnome.shell.extensions.user-theme']
         current = theme.get_string('name')
-        theme.set_string('name', 'Oma-GNOME-b' if current == 'Oma-GNOME-a' else 'Oma-GNOME-a')
+        set_string('org.gnome.shell.extensions.user-theme', 'name', 'Oma-GNOME-b' if current == 'Oma-GNOME-a' else 'Oma-GNOME-a')
         if not restore_wallpaper(name) and (not restore or not (STATE / 'gnome.json').exists()):
             native = noctalia_settings()
             favorite = next((item['path'] for item in native.get('wallpaper', {}).get('favorite', [])
                              if item.get('custom_palette') == name and Path(item['path']).is_file()), None)
             if favorite:
                 for key in ('picture-uri', 'picture-uri-dark'):
-                    settings['org.gnome.desktop.background'].set_string(key, Path(favorite).as_uri())
+                    set_string('org.gnome.desktop.background', key, Path(favorite).as_uri())
             else:
                 default_wallpaper(name)
         load_module('oma_appearance', ROOT / 'appearance.py').enroll_icons(types.SimpleNamespace(**globals()))
     Gio.Settings.sync()
 
 
-def refresh_apps(changed_paths=(), mode='dark'):
+def refresh_apps(changed_paths=(), mode='dark', only=None, previous_hooks=None):
     """Application refreshes are best effort; their failures are visible in status."""
     hooks = [
         ('icons', ['/usr/bin/python3', NOCTALIA / 'yamis-colour.py']),
@@ -550,7 +588,8 @@ def refresh_apps(changed_paths=(), mode='dark'):
     if (HOME / '.config/btop/btop.conf').exists():
         hooks.append(('btop', ['/usr/bin/bash', '/usr/share/noctalia/assets/templates/btop/apply.sh']))
     previous_path = STATE / 'last-application.json'
-    previous = json.loads(previous_path.read_text()).get('hooks', {}) if previous_path.exists() else {}
+    previous = previous_hooks if previous_hooks is not None else (
+        json.loads(previous_path.read_text()).get('hooks', {}) if previous_path.exists() else {})
     inputs = {
         'icons': HOME / '.local/state/noctalia/yamis-colour.json',
         'kitty': HOME / '.config/kitty/themes/noctalia.conf',
@@ -562,6 +601,8 @@ def refresh_apps(changed_paths=(), mode='dark'):
     }
     results = {}
     for name, command in hooks:
+        if only is not None and name not in only:
+            continue
         if (not inputs[name].is_file() or
             (name == 'codex' and not (HOME / '.codex/config.toml').is_file()) or
             (name == 'libreoffice' and not (HOME / '.config/libreoffice').exists()
@@ -601,7 +642,7 @@ def refresh_apps(changed_paths=(), mode='dark'):
     return results
 
 
-def refresh_integrations(palette=None, explicit=True):
+def refresh_integrations(palette=None, explicit=True, target_keys=None):
     import integrations
     context = integrations.Context(HOME)
     if not context.registry():
@@ -616,11 +657,176 @@ def refresh_integrations(palette=None, explicit=True):
                 cached[path] = path.read_bytes()
         atomic(context.state / 'artifacts.json', integrations.json_bytes({str(p): v.hex() for p, v in cached.items()}))
         report = integrations.execute(context, 'apply', palette=selected, enrolled_only=True,
-                                      skip_apps=() if explicit else ('gdm',))
+                                       skip_apps=() if explicit else ('gdm',), target_keys=target_keys)
         atomic(context.state / 'last-results.json', json.dumps(report, indent=2) + '\n')
     return {'integration:' + row['target']: dict(ok=row['state'] != 'Failed',
-            pending=row['state'] not in ('Ready', 'Not installed'), detail=row['detail'], state=row['state'])
+            pending=row['state'] not in ('Ready', 'Not installed'), detail=row['detail'], state=row['state'],
+            app=row['app'], target=row['target'])
             for row in report['results']}
+
+
+def operation_status():
+    pending = palette_operations.status(STATE)
+    if pending and (STATE / 'apply.lock').exists():
+        with (STATE / 'apply.lock').open('r') as lock:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                pending['busy'] = False
+            except BlockingIOError:
+                pending['busy'] = True
+    return pending
+
+
+def applied_file(path):
+    saved, content = palette_operations.previous_file(STATE, path)
+    return content if saved else (Path(path).read_bytes() if Path(path).is_file() else None)
+
+
+def applied_record():
+    content = applied_file(STATE / 'gnome.json')
+    return json.loads(content) if content is not None else None
+
+
+def require_recovered():
+    if palette_operations.status(STATE):
+        raise palette_operations.RecoveryRequired('An unfinished palette change needs recovery. Choose Recover in Largo, or run project-largo recover.')
+
+
+def recover_palette():
+    STATE.mkdir(parents=True, exist_ok=True)
+    with (STATE / 'apply.lock').open('a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        operation = palette_operations.Operation.pending(STATE, get_user_setting, put_user_setting)
+        return operation.recover() if operation else dict(action='none')
+
+
+def finish_palette(record, refresher):
+    """Commit the desktop before best-effort app work, with truthful results."""
+    record = dict(record, core_applied=True, operation_state='refreshing', hooks={})
+    if ACTIVE_OPERATION is not None:
+        record['operation'] = ACTIVE_OPERATION.data['id']
+    paths = [STATE / 'last-application.json']
+    if record['desktop'] == 'gnome':
+        paths.insert(0, STATE / 'gnome.json')
+        remember_wallpaper(record['palette'])
+    for path in paths:
+        atomic(path, palette_operations.encoded(record))
+    if ACTIVE_OPERATION is not None:
+        ACTIVE_OPERATION.commit_core(record, paths)
+    try:
+        record['hooks'] = refresher()
+    except Exception as error:
+        record['hooks'] = {'refresh': dict(ok=False, pending=True, state='Failed',
+            detail='The desktop palette was applied, but app updates could not finish: ' + str(error))}
+    record['operation_state'] = 'complete'
+    record['result'] = palette_results.summary(record)
+    if ACTIVE_OPERATION is not None:
+        ACTIVE_OPERATION.complete(record)
+    else:
+        for path in paths:
+            atomic(path, palette_operations.encoded(record))
+    print(json.dumps(record, indent=2))
+    return record
+
+
+def retire_suspension():
+    directory = STATE / 'vanilla-suspended'
+    if not (directory / 'applied.json').exists():
+        return
+    paths = list(directory.iterdir())
+    if any(not path.is_file() or path.is_symlink() or not (
+            path.name in ('files.json', 'settings.json', 'applied.json') or
+            re.fullmatch(r'(default-)?\d+', path.name)) for path in paths):
+        raise ValueError('Unrecognized Vanilla backup; preserve ' + str(directory))
+    # Journal individual removals, so an interrupted custom resumption restores
+    # the original suspension and its marker together with the desktop.
+    for path in paths:
+        remove(path)
+
+
+def integration_observations(record):
+    import integrations
+    context = integrations.Context(HOME)
+    report = integrations.execute(context, 'status', palette=record['palette'], enrolled_only=True, published=True)
+    return {'integration:' + row['target']: dict(ok=row['state'] != 'Failed',
+            pending=row['state'] not in ('Ready', 'Not installed'), state=row['state'], detail=row['detail'],
+            app=row['app'], target=row['target']) for row in report['results']}
+
+
+def refresh_results(retry=False):
+    """Observe loaded-app readiness or retry only unresolved owned targets."""
+    STATE.mkdir(parents=True, exist_ok=True)
+    with (STATE / 'apply.lock').open('a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        require_recovered()
+        if not (STATE / 'gnome.json').is_file():
+            raise ValueError('Apply a palette first, then check app themes.')
+        record = selection()
+        hooks = dict(record.get('hooks', {}))
+        observed = integration_observations(record)
+        if retry:
+            unresolved = {key.removeprefix('integration:') for key, value in observed.items()
+                          if value.get('state') not in ('Ready', 'Not installed', 'Restart required')}
+            # Keep a target reported by the previous attempt even if discovery
+            # no longer finds it; the backend reports its absence without writes.
+            unresolved.update(key.removeprefix('integration:') for key, value in hooks.items()
+                              if key.startswith('integration:') and
+                              value.get('state') not in ('Ready', 'Not installed', 'Restart required'))
+            if unresolved:
+                observed.update(refresh_integrations(record['palette'], target_keys=unresolved))
+            generic_failure = 'refresh' in hooks
+            legacy = {key for key, value in hooks.items() if not key.startswith('integration:')
+                      and (not value.get('ok', True) or value.get('pending'))}
+            if record['palette'] in ('Vanilla Gnome', 'Vanilla Gnome Dark'):
+                vanilla = load_module('oma_vanilla_retry', ROOT / 'vanilla.py')
+                hooks.update(vanilla.refresh_apps(types.SimpleNamespace(**globals()), record['palette'],
+                                                  only={'kitty', 'spotify'} if generic_failure else legacy))
+            else:
+                hooks.update(refresh_apps(mode=palette_mode(record['palette']),
+                                          only=None if generic_failure else legacy))
+            hooks.pop('refresh', None)
+            record.pop('refresh_interrupted', None)
+        hooks = {key: value for key, value in hooks.items() if not key.startswith('integration:')}
+        hooks.update(observed)
+        record.update(hooks=hooks, shell_extension=shell_status())
+        record['result'] = palette_results.summary(record)
+        atomic(STATE / 'gnome.json', palette_operations.encoded(record))
+        atomic(STATE / 'last-application.json', palette_operations.encoded(record))
+        return record
+
+
+def record_app_report(report):
+    """Persist the result of explicit setup/repair without reapplying a palette."""
+    if not (STATE / 'gnome.json').is_file():
+        return
+    record = selection()
+    if record['palette'] != report['palette']:
+        return
+    import integrations
+    registry = integrations.Context(HOME).registry()
+    hooks = dict(record.get('hooks', {}))
+    for row in report['results']:
+        key = 'integration:' + row['target']
+        if row['target'] in registry or row.get('recovery_required'):
+            hooks[key] = dict(ok=row['state'] != 'Failed', pending=row['state'] not in ('Ready', 'Not installed'),
+                              app=row['app'], target=row['target'], state=row['state'], detail=row['detail'])
+    record['hooks'] = hooks
+    record['result'] = palette_results.summary(record)
+    atomic(STATE / 'gnome.json', palette_operations.encoded(record))
+    atomic(STATE / 'last-application.json', palette_operations.encoded(record))
+
+
+def prune_snapshots():
+    directory = STATE / 'transactions'
+    if not directory.is_dir():
+        return
+    known = [p for p in sorted(directory.iterdir()) if p.name.isdecimal() and p.is_dir()
+             and not p.is_symlink() and (p / 'files.json').is_file()]
+    for path in known[:-2]:
+        try:
+            shutil.rmtree(path)
+        except OSError:
+            pass  # keep extra backups rather than fail a completed palette change
 
 
 def validate_css(directory, shell=True):
@@ -662,63 +868,63 @@ def _apply_custom(name, desktop='gnome', restore=False):
                     changed_paths.add(HOME / '.config/gtk-4.0/gtk.css')
                     changed = len(changed_paths)
             except Exception:
-                restore_snapshot(transaction)
+                if ACTIVE_OPERATION is None:
+                    restore_snapshot(transaction)
                 raise
-            results = refresh_apps(changed_paths, mode=palette_mode(name))
-            results.update(refresh_integrations(name, explicit=not restore))
             record = {'palette': name, 'desktop': desktop, 'changed_files': changed,
-                      'minimum_contrast': min(contrasts.values()), 'hooks': results,
+                      'minimum_contrast': min(contrasts.values()),
                       'transaction': str(transaction), 'time': time.strftime('%Y-%m-%d %H:%M:%S')}
             if desktop == 'gnome':
                 record['previous_palette'] = before.get('palette') if before.get('palette') != name else before.get('previous_palette', name)
                 record['shell_extension'] = shell_status()
-                atomic(STATE / 'gnome.json', json.dumps(record, indent=2) + '\n')
-                remember_wallpaper(name)
-            atomic(STATE / 'last-application.json', json.dumps(record, indent=2) + '\n')
-            old = sorted((STATE / 'transactions').iterdir())[:-2]
-            for directory in old:
-                shutil.rmtree(directory)
-            print(json.dumps(record, indent=2))
+            def refresh():
+                results = refresh_apps(changed_paths, mode=palette_mode(name), previous_hooks=before.get('hooks', {}))
+                results.update(refresh_integrations(name, explicit=not restore))
+                return results
+            record = finish_palette(record, refresh)
+            prune_snapshots()
+            return record
 
 
 def apply(name, desktop='gnome', restore=False):
+    global ACTIVE_OPERATION
     vanilla = load_module('oma_vanilla', ROOT / 'vanilla.py')
     engine = types.SimpleNamespace(**globals())
     STATE.mkdir(parents=True, exist_ok=True)
     with (STATE / 'apply.lock').open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
+        require_recovered()
         if name not in presets():
             raise ValueError('Unknown preset: ' + name)
-        if desktop == 'gnome' and not restore and (STATE / 'gnome.json').exists():
-            remember_wallpaper(selection()['palette'])
-        if name in vanilla.NAMES:
-            if desktop != 'gnome':
-                raise ValueError('Vanilla Gnome is a GNOME-only preset')
-            vanilla.apply_default(engine, restore, name=name)
-            return
-        outputs = vanilla.resume_plan(engine)
-        if not outputs:
-            _apply_custom(name, desktop, restore)
-            return
-        recovery = STATE / 'resume-recovery' / str(time.time_ns())
-        snapshot(recovery, list(outputs))
+        operation = palette_operations.Operation(STATE, name, desktop, get_user_setting, put_user_setting)
+        ACTIVE_OPERATION = operation
+        engine.ACTIVE_OPERATION = operation
         try:
-            vanilla.publish(engine, outputs)
-            saved = json.loads((STATE / 'vanilla-suspended/settings.json').read_text())
-            if desktop == 'niri':
-                saved = {schema: values for schema, values in saved.items() if schema == SCHEMA}
-            restore_settings(saved)
-            _apply_custom(name, desktop, restore)
-        except Exception:
-            restore_snapshot(recovery)
+            if desktop == 'gnome' and not restore and (STATE / 'gnome.json').exists():
+                remember_wallpaper(selection()['palette'])
+            if name in vanilla.NAMES:
+                if desktop != 'gnome':
+                    raise ValueError('Vanilla Gnome is a GNOME-only preset')
+                return vanilla.apply_default(engine, restore, name=name)
+            outputs = vanilla.resume_plan(engine)
+            if outputs:
+                vanilla.publish(engine, outputs)
+                saved = json.loads(planned_text(STATE / 'vanilla-suspended/settings.json'))
+                if desktop == 'niri':
+                    saved = {schema: values for schema, values in saved.items() if schema == SCHEMA}
+                restore_settings(saved)
+            retire_suspension()
+            return _apply_custom(name, desktop, restore)
+        except Exception as error:
+            ACTIVE_OPERATION = None
+            if operation.data['phase'] == 'core':
+                try:
+                    operation.recover()
+                except Exception as recovery:
+                    raise palette_operations.RecoveryRequired(str(error) + '; recovery retained: ' + str(recovery)) from error
             raise
-        else:
-            last = STATE / 'vanilla-last-suspended'
-            if last.exists():
-                shutil.rmtree(last)
-            (STATE / 'vanilla-suspended').rename(last)
         finally:
-            shutil.rmtree(recovery)
+            ACTIVE_OPERATION = None
 
 
 def restore_niri():
@@ -741,6 +947,9 @@ def main():
     sub = parser.add_subparsers(dest='action', required=True)
     sub.add_parser('list')
     sub.add_parser('status')
+    sub.add_parser('recover', help='Recover an interrupted desktop palette operation')
+    sub.add_parser('refresh-results', help='Check current app readiness without changing app settings')
+    sub.add_parser('retry-failed', help='Retry only unresolved app updates for the applied palette')
     sub.add_parser('integrations', help='Application setup, status, repair and restoration')
     sub.add_parser('qt-run', help='Launch a native Qt app with GNOME-scoped Largo integration')
     sub.add_parser('pick')
@@ -757,8 +966,12 @@ def main():
         print('\n'.join(presets()))
     elif args.action == 'status':
         niri = niri_selection()
-        print(json.dumps({'gnome': selection(), 'shell_extension': shell_status(), 'niri': {key: niri.get(key) for key in
+        print(json.dumps({'gnome': selection(), 'palette_operation': operation_status(), 'shell_extension': shell_status(), 'niri': {key: niri.get(key) for key in
                          ('source', 'mode', 'custom_palette', 'builtin', 'community_palette')}}, indent=2))
+    elif args.action == 'recover':
+        print(json.dumps(recover_palette(), indent=2))
+    elif args.action in ('refresh-results', 'retry-failed'):
+        print(json.dumps(refresh_results(retry=args.action == 'retry-failed'), indent=2))
     elif args.action == 'verify':
         results = []
         for name in palettes():
@@ -777,6 +990,7 @@ def main():
             raise ValueError('Use GNOME for this action.')
         with (STATE / 'apply.lock').open('a') as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
+            require_recovered()
             name = selection()['palette']
             if not default_wallpaper(name):
                 raise ValueError('No bundled default wallpaper for ' + name)

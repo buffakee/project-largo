@@ -1,5 +1,13 @@
 # First-run application integrations
 
+The Phase 2 development picker calls this **Set up app themes**. Its normal
+status uses app names and next steps, with paths/backup identifiers under
+**Details**. **Retry** operates on the selected discovered target, not every
+profile. Optional **Login screen appearance…** is separate in the header menu;
+it adds theme support to an existing GDM and does not install a login manager.
+See [PHASE2_NOTES.md](PHASE2_NOTES.md). Older published builds retain the labels
+described below until the development changes are explicitly released.
+
 Use **Set up / Refresh integrations** in the GTK picker to check/install required
 components, then choose and apply a preset.
 The current **applied** preset is used, not a different highlighted picker row.

@@ -173,7 +173,8 @@ with tempfile.TemporaryDirectory() as directory:
     assert {key: background.get_string(key) for key in original} == original
     assert not (engine.HOME / '.local/state/noctalia/settings.toml').exists()
     assert interface.get_string('color-scheme') == 'prefer-dark'
-    shell.set_string.assert_called_with('name', 'Oma-GNOME-a')
+    assert shell.set_value.call_args.args[0] == 'name'
+    assert shell.set_value.call_args.args[1].unpack() == 'Oma-GNOME-a'
     # Existing optional favorites still work.
     image = engine.HOME / 'favorite.jpg'
     image.touch()
@@ -229,7 +230,8 @@ with tempfile.TemporaryDirectory() as directory:
     (engine.STATE/'wallpapers.json').write_bytes(saved)
     engine.atomic(engine.STATE/'gnome.json','{"palette":"Vanilla Gnome"}')
     # Avoid real publication while exercising the real switching wrapper.
-    engine._apply_custom = lambda *args: None
+    engine._apply_custom = lambda name, desktop='gnome', restore=False: engine.finish_palette(
+        dict(palette=name, desktop=desktop), lambda: {})
     engine.apply('oma Largo')
     assert w.load(engine)['themes']['Vanilla Gnome'] == b
     for key,value in a.items(): obj.set_string(key,value)

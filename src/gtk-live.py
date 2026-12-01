@@ -20,7 +20,8 @@ def commit(engine):
     # Recovery may restore the pre-install state, where no entry existed.
     if not path.is_file():
         return False
-    body = MARKER.sub('', path.read_bytes().decode('utf-8'))
+    source = engine.planned_bytes(path) if hasattr(engine, 'planned_bytes') else path.read_bytes()
+    body = MARKER.sub('', source.decode('utf-8'))
     if body and not body.endswith('\n'):
         body += '\n'
     return engine.atomic(path, body + f'/* Project Largo GTK4 live reload: {time.time_ns()} */\n')

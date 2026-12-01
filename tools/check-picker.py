@@ -20,12 +20,12 @@ def worker():
     app.set_flags(Gio.ApplicationFlags.NON_UNIQUE)
     app.register(None)
     app.activate()
-    assert app.setup.get_label() == 'Set up / Refresh integrations'
+    assert app.setup.get_label() == 'Set up app themes'
     assert len(app.window.get_title()) > 0
     states = ['Ready', 'Not installed', 'Setup needed', 'Open app once', 'Restart required',
               'Close app and retry', 'Administrator setup required', 'Failed']
     payload = dict(palette='oma Gruvbox', failed=True,
-        results=[dict(app='fixture', target='fixture:' + str(i), state=state,
+        results=[dict(app='fixture' + str(i), target='fixture:' + str(i), state=state,
                       detail='Verification detail', operation='123' if i == 0 else None)
                  for i, state in enumerate(states)])
     def command(args, **kwargs):
@@ -42,13 +42,13 @@ def worker():
     labels = []
     child = app.integration_rows.get_first_child()
     while child:
-        labels.append(child.get_label())
+        labels.append(child.get_first_child().get_label())
         child = child.get_next_sibling()
     assert len(labels) == len(states)
-    assert all(state in label for state, label in zip(states, labels))
-    assert 'project-largo integrations restore 123' in labels[0]
+    assert all(picker.palette_results.friendly_state(state) in label for state, label in zip(states, labels))
+    assert all('/home/' not in label and 'fixture:' not in label for label in labels)
     assert app.setup.get_sensitive()
-    assert app.integration_controls[-1].get_label() == 'Set up GDM (Administrator…)'
+    assert app.integration_controls[-1].get_label() == 'Set up app themes'
     def pump(predicate):
         deadline = time.monotonic() + 10
         while not predicate() and time.monotonic() < deadline:
@@ -96,7 +96,59 @@ def worker():
         pump(lambda: not app.integration_busy)
         assert install.call_count == calls
         assert run.call_count == 2
-    app.integration_window.destroy()
+    app.integration_window.close()
+    assert app.integration_window is None
+    # Human-readable footer, explicit selected/applied distinction and recovery
+    # gating. The fake operation has no desktop writes and never changes an app.
+    record = dict(palette='oma Everforest', desktop='gnome', shell_extension={'active': True}, hooks={
+        'integration:zed:native:/private/profile': dict(ok=True, state='Restart required'),
+        'integration:zen:flatpak:/private/profile': dict(ok=True, state='Close app and retry'),
+        'integration:gdm:system:/private': dict(ok=True, state='Administrator setup required'),
+        'spotify': dict(ok=False, detail='Synthetic refresh failure')})
+    picker.engine.atomic(picker.engine.STATE / 'gnome.json', json.dumps(record))
+    app.show_result()
+    assert 'Everforest' in app.message.get_label()
+    assert 'Zed' in app.result_lines.get_label() and 'Zen' in app.result_lines.get_label()
+    assert '/private' not in app.result_lines.get_label() and 'integration:' not in app.result_lines.get_label()
+    assert 'Applied: Everforest' in app.selection_label.get_label()
+    assert 'header menu' in app.result_lines.get_label()
+    empty = dict(palette='oma Everforest', failed=False, results=[])
+    with patch.object(picker.subprocess, 'run', return_value=subprocess.CompletedProcess([], 0, json.dumps(empty), '')):
+        app.integrations('status')
+        pump(lambda: not app.integration_busy)
+    assert 'Spotify' in app.integration_rows.get_first_child().get_first_child().get_label()
+    app.integration_window.close()
+    operation = picker.engine.palette_operations.Operation(picker.engine.STATE, 'oma Bubblegum', 'gnome', lambda *a: None, lambda *a: None)
+    app.show_result()
+    assert app.recover_button.get_visible()
+    assert not app.button.get_sensitive() and not app.setup.get_sensitive()
+    def recovery(args, **kwargs):
+        assert args[-1] == 'recover'
+        return subprocess.CompletedProcess(args, 0, json.dumps(operation.recover()), '')
+    with patch.object(picker.subprocess, 'run', side_effect=recovery):
+        app.recover_button.emit('clicked')
+        pump(lambda: not app.apply_busy)
+    assert not app.recover_button.get_visible() and app.button.get_sensitive()
+    # Login-screen support is separate, optional, and explained without IDs in
+    # normal status. Commands/authentication remain mocked in this GTK check.
+    login = dict(palette='oma Everforest', failed=False, results=[dict(app='gdm', target='gdm:system:/private',
+        state='Administrator setup required', detail='Technical fixture')])
+    with patch.object(picker.subprocess, 'run', return_value=subprocess.CompletedProcess([], 2, json.dumps(login), '')):
+        app.open_login_screen()
+        pump(lambda: not app.integration_busy)
+    assert 'optional' in app.login_window.get_title()
+    assert 'administrator' in app.login_message.get_label()
+    complete = dict(palette='oma Everforest', failed=False, results=[], admin_operation='123456',
+        message='Login-screen theme setup is complete. It appears the next time the login screen starts.',
+        technical_details='Restore operation: 123456')
+    with patch.object(picker.subprocess, 'run', return_value=subprocess.CompletedProcess([], 0, json.dumps(complete), '')):
+        app.login_command('admin-setup')
+        pump(lambda: not app.integration_busy)
+    assert 'setup is complete' in app.login_message.get_label()
+    assert '123456' not in app.login_message.get_label()
+    assert app.login_controls[2].get_sensitive()
+    app.login_window.close()
+    assert app.login_window is None
     with patch.object(picker.updates, 'check', return_value=dict(available=True, supported=True,
             installed='0.2.0-1', candidate='0.2.1-1', detail='Available')), \
          patch.object(picker.updates, 'install', return_value=dict(ok=False, restart=False, detail='Cancelled')) as install:
@@ -161,7 +213,7 @@ def worker():
     finally:
         GLib.source_remove(timer)
     app.window.destroy()
-    print('PASS: headless GTK setup/update controls and streamed account-preparation progress; no real package installation')
+    print('PASS: readable GTK results, recovery gating, optional login-screen controls, setup/update and progress; no real package installation')
 
 
 if __name__ == '__main__':
@@ -182,10 +234,12 @@ if __name__ == '__main__':
                                   env=env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE) as process:
                 try:
                     deadline = time.monotonic() + 10
-                    while not (runtime / 'broadway7.socket').exists() and time.monotonic() < deadline:
+                    while not list(runtime.glob('broadway*.socket')) and time.monotonic() < deadline:
                         if process.poll() is not None:
                             raise RuntimeError(process.stderr.read().decode())
                         time.sleep(0.02)
+                    if not list(runtime.glob('broadway*.socket')):
+                        raise RuntimeError('Private GTK display socket did not appear')
                     subprocess.run([sys.executable, str(Path(__file__).resolve()), '--worker'], env=env,
                                    check=True, timeout=30)
                 finally:

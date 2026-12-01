@@ -7,7 +7,7 @@ import subprocess
 
 # Reviewed base set, kept in sync with requirements-fedora.txt. No package names
 # or command fragments come from a profile, dialog, or administrator helper.
-PACKAGES = ('python3', 'python3-gobject', 'gtk3', 'gtk4', 'libadwaita', 'gnome-shell',
+PACKAGES = ('python3', 'python3-gobject', 'python3-pyqt6-base', 'gtk3', 'gtk4', 'libadwaita', 'gnome-shell',
             'gnome-extensions-app', 'glib2-devel', 'adw-gtk3-theme', 'git', 'zip',
             'noctalia', 'qt5ct', 'qt6ct', 'qt5-qtwayland', 'qt6-qtwayland', 'procps-ng',
             'xorg-x11-server-Xwayland')

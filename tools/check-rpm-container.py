@@ -68,6 +68,17 @@ rpm -q project-largo gnome-shell gtk3 gtk4 noctalia qt5ct qt6ct procps-ng
 runuser -u largo-fresh -- env HOME=/home/largo-fresh GSETTINGS_BACKEND=memory \
   XDG_CURRENT_DESKTOP=GNOME DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent \
   python3 -B /checks/rpm-palette-check.py
+if [[ "$PICKER_LIVE" == 1 && "$DESKTOP_FIXES" == 0 ]]; then
+  dnf --assumeyes --setopt=install_weak_deps=False install python3-pillow
+  runuser -u largo-fresh -- env HOME=/home/largo-fresh GSETTINGS_BACKEND=memory \
+    python3 -B /checks/check-picker-live.py --installed
+fi
+if [[ "$PREVIEWS" == 1 ]]; then
+  dnf --assumeyes --setopt=install_weak_deps=False install python3-pillow
+  runuser -u largo-fresh -- env HOME=/home/largo-fresh GSETTINGS_BACKEND=memory \
+    python3 -B /checks/check-preview.py --package-root /usr/share/project-largo --output /tmp/native-previews
+  printf '%s\n' 'LARGO-PASS: installed native GTK4/Qt6 previews, all presets, unsaved 2x draft and cancellation'
+fi
 if [[ "$DESKTOP_FIXES" == 1 ]]; then
   useradd --create-home largo-cursor
   runuser -u largo-cursor -- env HOME=/home/largo-cursor GSETTINGS_BACKEND=memory \
@@ -115,6 +126,8 @@ def main():
     parser.add_argument('--image', default=IMAGE)
     parser.add_argument('--log', type=Path, default=ROOT / 'build/rpm/container-check.log')
     parser.add_argument('--desktop-fixes', action='store_true', help='Run private GNOME/QDirStat decoration check against a candidate RPM')
+    parser.add_argument('--picker-live', action='store_true', help='Render one persistent Largo picker across palette/Vanilla changes on stock GTK4')
+    parser.add_argument('--previews', action='store_true', help='Render every installed preset with stock GTK4 and native Qt6')
     parser.add_argument('--zed-runtime', type=Path, help='Optional existing native zed.app runtime to mount read-only for private Zed UI checks')
     args = parser.parse_args()
     old, new = args.old.resolve(strict=True), args.new.resolve(strict=True)
@@ -134,9 +147,13 @@ def main():
                '--volume', str(ROOT / 'tools/rpm-decoration-check.py') + ':/checks/rpm-decoration-check.py:ro',
                '--volume', str(ROOT / 'tools/check-qt.py') + ':/checks/check-qt.py:ro',
                '--volume', str(ROOT / 'tools/qt-probe.cpp') + ':/checks/qt-probe.cpp:ro',
+               '--volume', str(ROOT / 'tools/check-picker-live.py') + ':/checks/check-picker-live.py:ro',
+               '--volume', str(ROOT / 'tools/check-preview.py') + ':/checks/check-preview.py:ro',
                '--env', 'OLD=' + old.name, '--env', 'NEW=' + new.name,
                '--env', 'DESKTOP_FIXES=' + ('1' if args.desktop_fixes else '0'),
                '--env', 'ZED_RUNTIME=' + ('1' if args.zed_runtime else '0'),
+               '--env', 'PICKER_LIVE=' + ('1' if args.picker_live else '0'),
+               '--env', 'PREVIEWS=' + ('1' if args.previews else '0'),
                args.image, '/bin/bash', '-c', SCRIPT]
     log = args.log.resolve()
     log.parent.mkdir(parents=True, exist_ok=True)
@@ -147,7 +164,13 @@ def main():
         for line in output.splitlines():
             if line.startswith('LARGO-SCREENSHOT: '):
                 _, label, data = line.split(' ', 2)
-                if label not in ('qdirstat', 'zed', 'zed-bubblegum', 'zed-largo-resumed'):
+                picker_labels = ('picker-largo', 'picker-bubblegum', 'picker-vanilla-light',
+                                 'picker-vanilla-dark', 'picker-everforest', 'picker-restored')
+                if label not in ('qdirstat', 'zed', 'zed-bubblegum', 'zed-largo-resumed',
+                                  'picker-largo', 'picker-bubblegum', 'picker-vanilla-light',
+                                  'picker-vanilla-dark', 'picker-everforest', 'picker-restored',
+                                  'picker-app-themes', 'picker-login-screen') and not (
+                                      label.endswith('-dialog') and label[:-7] in picker_labels):
                     raise ValueError('Unexpected private desktop screenshot label')
                 image = log.with_name(log.stem + '-' + label + '.png')
                 image.write_bytes(base64.b64decode(data, validate=True))

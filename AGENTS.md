@@ -4,6 +4,10 @@ This is the canonical source for the unified GNOME application. Start with
 `git status` and preserve existing development work. Read README.md,
 DEVELOPMENT.md, INTEGRATIONS.md and RECOVERY.md.
 
+For every task, also read `RELEASE_COORDINATION.md`. Parallel work must leave a
+durable per-task handoff; the next release must reconcile all workstreams against
+the actual source and build matching artifacts. Chat history is not the tracker.
+
 - Keep the original GitHub install/setup experience; new features must be wired
   into installation, ordinary palette switching, Vanilla and recovery.
 - Runtime installation is under `~/.config/oma-theme` and shared

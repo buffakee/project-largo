@@ -63,7 +63,7 @@ def plan(e, directory, dark=False):
     outputs[e.HOME / '.local/state/omarchy/current/theme/zotero-pdf-theme.json'] = b'{"enabled":false}\n'
     for version in (3, 4):
         path = e.HOME / f'.config/gtk-{version}.0/settings.ini'
-        text = path.read_text() if path.exists() else '[Settings]\n'
+        text = e.planned_text(path, '[Settings]\n')
         for key, value in {'gtk-theme-name': 'Adwaita-dark' if dark and version == 3 else 'Adwaita', 'gtk-icon-theme-name': 'Adwaita',
                            'gtk-application-prefer-dark-theme': 'true' if dark else 'false',
                            'gtk-font-name': Gio.Settings.new(e.SCHEMA).get_default_value('font-name').unpack()}.items():
@@ -76,12 +76,12 @@ def plan(e, directory, dark=False):
     # Do not put their settings in this global file-only suspension plan.
     tui = e.HOME / '.config/opencode/tui.json'
     if tui.exists():
-        data = json.loads(tui.read_text())
+        data = json.loads(e.planned_text(tui))
         data.pop('theme', None)
         outputs[tui] = (json.dumps(data, indent=2) + '\n').encode()
     codex = e.HOME / '.codex/config.toml'
     if codex.exists():
-        text = codex.read_text()
+        text = e.planned_text(codex)
         expected = copy.deepcopy(tomllib.loads(text))
         desktop = expected.get('desktop', {})
         for key in ('appearanceTheme', 'appearanceDarkChromeTheme', 'appearanceLightChromeTheme'):
@@ -100,23 +100,23 @@ def plan(e, directory, dark=False):
         outputs[codex] = text.encode()
     fastfetch = e.HOME / '.config/fastfetch/config.jsonc'
     if fastfetch.exists():
-        text = re.sub(r'\s*// BEGIN NOCTALIA ROLE COLORS.*?// END NOCTALIA ROLE COLORS\n?', '\n', fastfetch.read_text(), flags=re.S)
+        text = re.sub(r'\s*// BEGIN NOCTALIA ROLE COLORS.*?// END NOCTALIA ROLE COLORS\n?', '\n', e.planned_text(fastfetch), flags=re.S)
         outputs[fastfetch] = text.encode()
     starship = Path(os.environ.get('STARSHIP_CONFIG', e.HOME / '.config/starship.toml')).expanduser()
     if starship.exists():
-        text = re.sub(r'(?ms)^# >>> NOCTALIA STARSHIP PALETTE >>>\n.*?^# <<< NOCTALIA STARSHIP PALETTE <<<\n?', '', starship.read_text())
+        text = re.sub(r'(?ms)^# >>> NOCTALIA STARSHIP PALETTE >>>\n.*?^# <<< NOCTALIA STARSHIP PALETTE <<<\n?', '', e.planned_text(starship))
         text = re.sub(r'(?m)^palette\s*=\s*["\']noctalia["\']\s*\n?', '', text)
         tomllib.loads(text)
         outputs[starship] = text.encode()
     btop = e.HOME / '.config/btop/btop.conf'
     if btop.exists():
-        outputs[btop] = setting(btop.read_text(), 'color_theme', '"Default"').encode()
+        outputs[btop] = setting(e.planned_text(btop), 'color_theme', '"Default"').encode()
     # YAMIS-only aliases have no Adwaita counterpart; use each web app's original icon.
     for launcher in (e.HOME / '.local/share/applications').glob('org.chromium.Chromium.chrome-*-Default.desktop'):
         icon_name = launcher.stem.removeprefix('org.chromium.Chromium.')
         icon = e.HOME / '.var/app/org.chromium.Chromium/data/icons/hicolor/512x512/apps' / (icon_name + '.png')
         if icon.is_file():
-            outputs[launcher] = setting(launcher.read_text(), 'Icon', str(icon), 'Desktop Entry').encode()
+            outputs[launcher] = setting(e.planned_text(launcher), 'Icon', str(icon), 'Desktop Entry').encode()
     return outputs
 
 
@@ -147,14 +147,14 @@ def resume_plan(e):
     manifest = directory / 'applied.json'
     if not manifest.exists():
         return {}
-    before = {record['path']: record for record in json.loads((directory / 'files.json').read_text())}
+    before = {record['path']: record for record in json.loads(e.planned_text(directory / 'files.json'))}
     outputs = {}
-    for record in json.loads(manifest.read_text()):
+    for record in json.loads(e.planned_text(manifest)):
         path = Path(record['path'])
         previous = before[str(path)]
-        original = (directory / previous['file']).read_bytes() if previous['exists'] else None
-        default = (directory / ('default-' + previous['file'])).read_bytes() if record['exists'] else None
-        current = path.read_bytes() if path.exists() else None
+        original = e.planned_bytes(directory / previous['file']) if previous['exists'] else None
+        default = e.planned_bytes(directory / ('default-' + previous['file'])) if record['exists'] else None
+        current = e.planned_bytes(path)
         if current == default:
             outputs[path] = original
         elif original == default:
@@ -180,8 +180,7 @@ def publish(e, outputs):
     changed = set()
     for path, value in outputs.items():
         if value is None:
-            if path.exists():
-                path.unlink()
+            if e.remove(path):
                 changed.add(path)
         elif e.atomic(path, value):
             changed.add(path)
@@ -218,22 +217,23 @@ def apply_default(e, restore=False, name=NAME):
             settings = e.settings_objects()
             for key in ('gtk-theme', 'icon-theme', 'color-scheme', 'accent-color',
                         'font-name', 'document-font-name', 'monospace-font-name'):
-                settings[e.SCHEMA].reset(key)
-            settings['org.gnome.shell.extensions.user-theme'].set_string('name', '')
+                e.set_value(e.SCHEMA, key, None)
+            e.set_string('org.gnome.shell.extensions.user-theme', 'name', '')
             if dark:
-                settings[e.SCHEMA].set_string('color-scheme', 'prefer-dark')
-                settings[e.SCHEMA].set_string('gtk-theme', 'Adwaita-dark')
+                e.set_string(e.SCHEMA, 'color-scheme', 'prefer-dark')
+                e.set_string(e.SCHEMA, 'gtk-theme', 'Adwaita-dark')
             if not e.restore_wallpaper(name) and not restore:
                 for key in ('picture-uri', 'picture-uri-dark'):
-                    settings['org.gnome.desktop.background'].reset(key)
+                    e.set_value('org.gnome.desktop.background', key, None)
             Gio.Settings.sync()
             assert cursor_before == [cursor.get_value(key).unpack() for key in ('cursor-theme', 'cursor-size')]
             if e.gtk_live_reload():
                 changed.add(e.HOME / '.config/gtk-4.0/gtk.css')
         except Exception:
-            e.restore_snapshot(transaction)
-            if not already_suspended:
-                shutil.rmtree(suspended)
+            if getattr(e, 'ACTIVE_OPERATION', None) is None:
+                e.restore_snapshot(transaction)
+                if not already_suspended:
+                    shutil.rmtree(suspended)
             raise
         records = {record['path']: record for record in json.loads((suspended / 'files.json').read_text())}
         applied = []
@@ -243,28 +243,29 @@ def apply_default(e, restore=False, name=NAME):
                 e.atomic(suspended / ('default-' + record['file']), value)
             applied.append({'path': record['path'], 'exists': value is not None})
         e.atomic(suspended / 'applied.json', json.dumps(applied, indent=2) + '\n')
-        results = {
-            'kitty': hook(['/usr/bin/pkill', '-USR1', '-x', 'kitty']),
-        }
-        # pkill's no-matching-process status simply means no terminal needs reloading.
-        if results['kitty'].get('returncode') == 1:
-            results['kitty'] = {'ok': True, 'detail': 'No running Kitty instance'}
-        results.update(e.refresh_integrations(name, explicit=not restore))
-        spotify = e.HOME / '.spicetify/spicetify'
-        if spotify.exists():
-            results['spotify'] = hook([spotify, '-q', 'restore', '--no-restart'])
-            if results['spotify']['ok']:
-                e.atomic(e.STATE / 'spotify-needs-apply', 'Restore saved Spicetify configuration on the next Oma/Niri application.\n')
-        record = {'palette': name, 'desktop': 'gnome', 'changed_files': len(changed), 'hooks': results,
+        record = {'palette': name, 'desktop': 'gnome', 'changed_files': len(changed),
                   'previous_palette': before.get('palette') if before.get('palette') != name else before.get('previous_palette', 'oma Gruvbox'),
                   'shell_extension': e.shell_status(), 'transaction': str(transaction),
                   'cursor_preserved': True, 'time': time.strftime('%Y-%m-%d %H:%M:%S')}
-        e.atomic(e.STATE / 'gnome.json', json.dumps(record, indent=2) + '\n')
-        e.remember_wallpaper(name)
-        e.atomic(e.STATE / 'last-application.json', json.dumps(record, indent=2) + '\n')
-        for directory in sorted((e.STATE / 'transactions').iterdir())[:-2]:
-            shutil.rmtree(directory)
-        print(json.dumps(record, indent=2))
+        record = e.finish_palette(record, lambda: refresh_apps(e, name, explicit=not restore))
+        e.prune_snapshots()
+        return record
+
+
+def refresh_apps(e, name, explicit=True, only=None):
+    results = {}
+    if only is None or 'kitty' in only:
+        results['kitty'] = hook(['/usr/bin/pkill', '-USR1', '-x', 'kitty'])
+        if results['kitty'].get('returncode') == 1:
+            results['kitty'] = {'ok': True, 'detail': 'No running Kitty instance'}
+    if only is None:
+        results.update(e.refresh_integrations(name, explicit=explicit))
+    spotify = e.HOME / '.spicetify/spicetify'
+    if spotify.exists() and (only is None or 'spotify' in only):
+        results['spotify'] = hook([spotify, '-q', 'restore', '--no-restart'])
+        if results['spotify']['ok']:
+            e.atomic(e.STATE / 'spotify-needs-apply', 'Restore saved Spicetify configuration on the next Oma/Niri application.\n')
+    return results
 
 
 if __name__ == '__main__':

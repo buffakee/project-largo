@@ -15,7 +15,8 @@ def settings():
 
 def load(engine):
     path = engine.STATE / 'wallpapers.json'
-    data = json.loads(path.read_text()) if path.exists() else {'version': 1, 'themes': {}}
+    content = engine.planned_bytes(path) if hasattr(engine, 'planned_bytes') else (path.read_bytes() if path.exists() else None)
+    data = json.loads(content) if content is not None else {'version': 1, 'themes': {}}
     if data.get('version') != 1 or not isinstance(data.get('themes'), dict):
         raise ValueError('Unsupported wallpaper memory format')
     return data
@@ -44,7 +45,10 @@ def restore(engine, name):
         if not obj.props.settings_schema.get_key(key).range_check(GLib.Variant('s', saved[key])):
             raise ValueError('Invalid saved background setting: ' + key)
     for key in KEYS:
-        obj.set_string(key, saved[key])
+        if hasattr(engine, 'set_string'):
+            engine.set_string('org.gnome.desktop.background', key, saved[key])
+        else:
+            obj.set_string(key, saved[key])
     return True
 
 
@@ -67,6 +71,11 @@ def watch():
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
                 return GLib.SOURCE_CONTINUE
+            if engine.operation_status():
+                # Do not save a half-applied background as a successful preset's
+                # wallpaper after the writer was interrupted and released its lock.
+                pending = 0
+                return GLib.SOURCE_REMOVE
             remember(engine, engine.selection()['palette'])
             Gio.Settings.sync()
         pending = 0

@@ -1,5 +1,6 @@
 python3
 python3-gobject
+python3-pyqt6-base
 gtk3
 gtk4
 libadwaita

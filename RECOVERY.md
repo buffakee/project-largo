@@ -1,5 +1,25 @@
 # Recovery and removal
 
+## Interrupted palette changes (Phase 2 development)
+
+Use **Recover interrupted change** in the picker, or run
+`project-largo recover`. Before desktop commit, the durable palette-operation
+journal checks all target paths, preimages and owned setting values before
+restoring them. Later edits or changed links block recovery for review. After
+desktop commit, recovery retains the applied palette and reports unfinished app
+updates instead of undoing a successfully changed desktop. **Retry app updates** or
+`project-largo retry-failed` retries unresolved owned app targets without applying
+the desktop palette again. **Refresh status** / `project-largo refresh-results`
+checks readiness without changing app profiles.
+
+Do not remove a pending `~/.local/state/oma-theme/palette-operation/` directory to
+bypass a conflict. App setup/repair waits while core recovery is outstanding.
+Interrupted app journals have their own restore action; close the affected app
+and restore its operation before retrying. See [Phase 2 notes](PHASE2_NOTES.md)
+for the transaction boundaries and the distinction between Previous, Vanilla
+and app-setting restoration. These controls are development changes, not a
+retroactive update to older public RPMs.
+
 ## Interrupted Beta 1 preparation
 
 The startup hotfix validates and recovers the existing transaction format before

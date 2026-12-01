@@ -340,18 +340,31 @@ def set_setting(obj, key, value):
         raise ValueError('Application setting did not verify: ' + key)
 
 
-def execute(context, action='status', app=None, dry_run=False, artifacts=None, palette=None, enrolled_only=False, skip_apps=()):
+def pending_operations(context):
+    retained = {}
+    for path in sorted((context.state / 'operations').glob('*/manifest.json')):
+        if path.is_symlink() or not path.parent.name.isdecimal():
+            continue
+        data = json.loads(path.read_text())
+        if data.get('status') in ('pending', 'blocked', 'failed') and any(data.get(k) for k in ('files', 'trees', 'settings')):
+            retained[data['key']] = path.parent.name
+    return retained
+
+
+def execute(context, action='status', app=None, dry_run=False, artifacts=None, palette=None, enrolled_only=False, skip_apps=(), target_keys=None, published=False):
     """Shared UI/CLI/apply entry. Status never writes or invokes unopkg."""
     from integration_apps import adapters
     context._flatpak_apps = None
     registry = context.registry()
     if artifacts is None:
-        artifacts = context.current_artifacts()
+        artifacts = None if published else context.current_artifacts()
         # Normal palette application publishes canonical files before calling us.
         if action == 'apply':
             artifacts = None
     context._operation_artifacts = artifacts
     results = []
+    retained = pending_operations(context)
+    found = set()
     selected = adapters(context, app)
     for adapter in selected:
         if adapter.name in skip_apps:
@@ -362,9 +375,17 @@ def execute(context, action='status', app=None, dry_run=False, artifacts=None, p
             results.append(result(adapter.name, 'discovery', 'Failed', str(error)))
             continue
         for target in targets:
+            if target_keys is not None and target['key'] not in target_keys:
+                continue
+            found.add(target['key'])
             tx = Transaction(context, target['key'], lambda: adapter.guard(target))
             try:
                 if enrolled_only and target['key'] not in registry:
+                    continue
+                if target['key'] in retained:
+                    results.append(result(adapter.name, target['key'], 'Failed',
+                        'An earlier app update was interrupted. Restore its saved settings before retrying.',
+                        operation=retained[target['key']], recovery_required=True))
                     continue
                 tx.app, tx.target = adapter.name, target
                 outcome = adapter.inspect(target, artifacts, palette)
@@ -429,6 +450,8 @@ def execute(context, action='status', app=None, dry_run=False, artifacts=None, p
                         outcome['detail'] += ' Configuration verified; reopen the application to load it.'
                 if registry.get(target['key'], {}).get('operation'):
                     outcome['operation'] = registry[target['key']]['operation']
+                if registry.get(target['key'], {}).get('admin_operation'):
+                    outcome['admin_operation'] = registry[target['key']]['admin_operation']
                 if tx.directory.exists():
                     outcome['operation'] = tx.directory.name
                 results.append(outcome)
@@ -452,6 +475,9 @@ def execute(context, action='status', app=None, dry_run=False, artifacts=None, p
                     detail += '; backup operation: ' + tx.directory.name
                 results.append(result(adapter.name, target['key'], 'Failed', detail,
                                       operation=tx.directory.name if tx.directory.exists() else None))
+    for key in sorted(set(target_keys or ()) - found):
+        results.append(result(key.split(':', 1)[0], key, 'Not installed',
+                              'This app or registered profile is no longer available. Run app theme setup to rescan.'))
     return dict(palette=palette, action=action, dry_run=dry_run, results=results,
                 failed=any(r['state'] == 'Failed' for r in results))
 
@@ -558,14 +584,18 @@ def main(argv, engine):
                                               'zed', 'ptyxis', 'text-editor', 'gtk-support', 'gnome-launchers', 'qt5', 'qt6',
                                               'wordcraft', 'opencode-desktop'))
         command.add_argument('--json', action='store_true')
+        command.add_argument('--target', help='Only this discovered application/profile target')
         if name != 'status':
             command.add_argument('--dry-run', action='store_true')
     command = commands.add_parser('restore')
     command.add_argument('operation')
+    command.add_argument('--json', action='store_true')
     command = commands.add_parser('admin-setup')
     command.add_argument('app', choices=('gdm',))
+    command.add_argument('--json', action='store_true')
     command = commands.add_parser('admin-restore')
     command.add_argument('operation')
+    command.add_argument('--json', action='store_true')
     args = parser.parse_args(argv)
     context = Context(engine.HOME)
     if args.action == 'status' or getattr(args, 'dry_run', False):
@@ -573,6 +603,9 @@ def main(argv, engine):
     engine.STATE.mkdir(parents=True, exist_ok=True)
     with (engine.STATE / 'apply.lock').open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
+        import palette_operations
+        if palette_operations.status(engine.STATE):
+            raise palette_operations.RecoveryRequired('Recover the unfinished desktop palette change before changing app themes.')
         return dispatch(args, context, engine)
 
 
@@ -582,7 +615,11 @@ def dispatch(args, context, engine):
         if args.action == 'admin-setup':
             from integration_apps import GDM
             if GDM(context).discover()[0].get('absent'):
-                print('Not installed: GDM — optional integration skipped.')
+                if args.json:
+                    print(json.dumps(dict(palette=palette, failed=False, results=[],
+                        message='The GNOME login screen is not installed. This optional feature is unavailable.')))
+                else:
+                    print('Not installed: GDM — optional integration skipped.')
                 return 0
             # Queue user-owned DATA before authentication. The publisher never
             # imports this user-side code when running as root.
@@ -612,7 +649,8 @@ def dispatch(args, context, engine):
                         or digest(installed.read_bytes()) != expected):
                     raise ValueError('Authenticated GDM installer copy did not verify')
                 output = context.runner(['/usr/bin/pkexec', '/usr/bin/python3', '-I', staged, 'setup', pwd.getpwuid(os.getuid()).pw_name])
-                print(output)
+                if not args.json:
+                    print(output)
             except Exception as error:
                 import sys
                 if getattr(error, 'stdout', None):
@@ -629,14 +667,21 @@ def dispatch(args, context, engine):
                 registry[key] = dict(app='gdm', palette=palette, operation=tx.directory.name, target=tx.target,
                     admin_operation=match[1] if match else None, previous_enrollment=tx.previous_enrollment)
                 atomic(context.state / 'enrolled.json', json_bytes(registry))
-            print('User queue backup operation:', tx.directory.name)
+            if args.json:
+                print(json.dumps(dict(palette=palette, failed=False, results=[],
+                    message='Login-screen theme setup is complete. Your colours will appear the next time the login screen starts. Your desktop session has not been restarted.',
+                    operation=tx.directory.name, admin_operation=match[1] if match else None, technical_details=output)))
+            else:
+                print('User queue backup operation:', tx.directory.name)
         else:
             source = context.root / 'gdm_admin.py'
             staged = Path('/usr/local/libexec/project-largo-gdm-admin-' + digest(source.read_bytes())[:16])
             helper = staged if staged.is_file() else Path('/usr/local/libexec/project-largo-gdm')
             if helper.is_symlink() or not helper.is_file() or helper.stat().st_uid != 0 or helper.stat().st_mode & 0o022:
                 raise ValueError('No trusted installed GDM recovery helper found')
-            print(context.runner(['/usr/bin/pkexec', '/usr/bin/python3', '-I', helper, 'restore', args.operation]))
+            output = context.runner(['/usr/bin/pkexec', '/usr/bin/python3', '-I', helper, 'restore', args.operation])
+            if not args.json:
+                print(output)
             with locked(context):
                 key = 'gdm:system:' + str(context.home)
                 registry = context.registry()
@@ -647,15 +692,23 @@ def dispatch(args, context, engine):
                     else:
                         registry.pop(key, None)
                     atomic(context.state / 'enrolled.json', json_bytes(registry))
+            if args.json:
+                print(json.dumps(dict(palette=palette, failed=False, results=[],
+                    message='Previous login-screen settings restored. They will appear the next time the login screen starts.',
+                    technical_details=output)))
         return 0
     if args.action == 'restore':
         with locked(context):
             restore(context, args.operation)
-        print('Restored integration operation ' + args.operation)
+        if args.json:
+            print(json.dumps(dict(palette=palette, restored=args.operation, failed=False, results=[])))
+        else:
+            print('Restored integration operation ' + args.operation)
         return 0
     dry_run = getattr(args, 'dry_run', False)
     if args.action == 'status' or dry_run:
-        report = execute(context, args.action, args.app, dry_run, palette=palette)
+        report = execute(context, args.action, args.app, dry_run, palette=palette,
+                         target_keys={args.target} if args.target else None)
     else:
         with locked(context), tempfile.TemporaryDirectory(prefix='largo-setup-') as temporary:
             if palette in VANILLA:
@@ -669,8 +722,11 @@ def dispatch(args, context, engine):
                 artifacts = {p: value for p, value in artifacts.items() if p.name in keep}
                 atomic(context.state / 'artifacts.json', json_bytes({str(p): v.hex() for p, v in artifacts.items()}))
                 artifacts['tokens'] = tokens
-            report = execute(context, args.action, args.app, artifacts=artifacts, palette=palette)
+            report = execute(context, args.action, args.app, artifacts=artifacts, palette=palette,
+                             target_keys={args.target} if args.target else None)
             atomic(context.state / 'last-results.json', json_bytes(report))
+            if hasattr(engine, 'record_app_report'):
+                engine.record_app_report(report)
     if args.json:
         print(json.dumps(report, indent=2))
     else:

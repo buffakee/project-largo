@@ -17,17 +17,17 @@ respective rights holders. Project Largo claims no ownership of them. Artwork
 terms and attribution are separate from the application's GPL license; see
 [THIRD_PARTY.md](THIRD_PARTY.md).
 
-Packaged with **19 custom palettes** (including light Bubblegum), stock **GNOME Light/Dark** presets — **21 presets** in total — coordinated icons and wallpapers, and a **Set up / Refresh integrations** button for supported applications.
+Packaged with **19 custom palettes** (including light Bubblegum), stock **GNOME Light/Dark** presets — **21 presets** in total — coordinated icons and wallpapers, and **Set up app themes** for supported applications.
 
 [![GNOME Activities overview with the Largo palette, matching wallpaper and cream-colored YAMIS icons](assets/screenshots/largo-gnome-overview.png)](assets/screenshots/largo-gnome-overview.png)
 
-**Version:** `0.2.0-beta.1.2` — **Beta 1, Hotfix 2** · **Target:** Fedora 44 / GNOME Shell 50
+**Version:** `0.2.0-beta.2` — **Beta 2** · **Target:** Fedora 44 / GNOME Shell 50
 
-**[Download Beta 1 — Hotfix 2](https://github.com/buffakee/project-largo/releases/tag/v0.2.0-beta.1.2)**
-for corrected Bibata cursor enrollment, native Zed setup and GNOME Qt title bars.
-It includes Hotfix 1's fast shared-asset setup and interrupted Beta 1 recovery.
-See [HOTFIX2_NOTES.md](HOTFIX2_NOTES.md) for upgrading and reopening requirements.
-Original Beta 1 and Hotfix 1 assets remain available unchanged.
+**[Download Beta 2](https://github.com/buffakee/project-largo/releases/tag/v0.2.0-beta.2)**
+for native GTK/Qt previews, recoverable palette changes, clearer app results and
+a graphical Fedora installer. It includes all Beta 1 hotfixes.
+See [BETA2_NOTES.md](BETA2_NOTES.md) for upgrading and reopening requirements.
+Earlier Beta 1 releases and attachments remain available unchanged.
 
 Beta 1 consolidates the earlier Alpha installer and newer local desktop features
 into one application. See [CONSOLIDATION.md](CONSOLIDATION.md) for implementation
@@ -35,14 +35,15 @@ scope; this beta does not claim complete coverage of every application.
 
 ## Start here
 
-**[Download the hotfix](https://github.com/buffakee/project-largo/releases/tag/v0.2.0-beta.1.2)**
-for the unified Fedora/GNOME app. The release includes an unsigned RPM and source
-archives with checksums. Read [HOTFIX2_NOTES.md](HOTFIX2_NOTES.md) before installation.
+**[Download Beta 2](https://github.com/buffakee/project-largo/releases/tag/v0.2.0-beta.2)**
+for the unified Fedora/GNOME app. The release includes a graphical installer ZIP,
+unsigned RPM/SRPM and a source kit with checksums. Read [BETA2_NOTES.md](BETA2_NOTES.md) before installation.
 There is no public update repository yet. See [release workflow](PUBLISHING.md).
 The Alpha links below are retained as historical source, not the current package.
 
-1. **[Download Beta 1 — Hotfix 2](https://github.com/buffakee/project-largo/releases/tag/v0.2.0-beta.1.2)**
-   — choose the Fedora `.noarch.rpm`, or use the source kit; verify `SHA256SUMS`.
+1. **[Download Beta 2](https://github.com/buffakee/project-largo/releases/tag/v0.2.0-beta.2)**
+   — choose `installer-x86_64.zip`, the Fedora `.noarch.rpm`, or the source kit;
+   verify `SHA256SUMS`.
 2. **[Follow the first-install guide](GETTING_STARTED.md)**
    — prerequisites, installation, first palette and application setup.
 3. **[Understand app statuses](INTEGRATIONS.md#status-meanings)**
@@ -55,8 +56,10 @@ remains available as the older source baseline.
 
 ## Native installation and updates
 
-The target release experience is: download the Fedora RPM, install it through
-GNOME Software, open Largo, finish user setup and choose a palette. RPM declares
+New release builds include a **graphical installer ZIP**: extract it, double-click
+**Install Project Largo**, install/update, then **Open Project Largo**. This uses
+Fedora DNF directly, avoiding GNOME Software's local-RPM authorization regression.
+See [graphical installation](INSTALLING.md). The RPM declares
 the GTK/Qt/startup dependencies and User Themes extension package. Root package
 transactions do not configure user profiles or enable extensions.
 
@@ -89,7 +92,7 @@ installer itself runs as the normal user. For a fully manual installation, the
 complete standard dependency command remains:
 
 ```bash
-sudo dnf install python3 python3-gobject gtk3 gtk4 libadwaita \
+sudo dnf install python3 python3-gobject python3-pyqt6-base gtk3 gtk4 libadwaita \
   gnome-shell gnome-extensions-app glib2-devel adw-gtk3-theme git zip noctalia \
   qt5ct qt6ct qt5-qtwayland qt6-qtwayland procps-ng xorg-x11-server-Xwayland
 ```
@@ -131,6 +134,8 @@ The gallery shows the configured original desktop; see [Maintained integration s
 ## What you get
 
 - A native palette picker: Apply, Previous palette and integration setup.
+- Selection-driven native GTK4/Qt6 previews, including an enlarged sample view.
+- Durable interrupted-change recovery and targeted app-update retries with clear results.
 - GNOME Shell and GTK colors, with the native GNOME layout retained.
 - Palette-foreground-colored **YAMIS icons** and **Bibata Modern Ice** by default;
   cursor size and later appearance choices are preserved.

@@ -1,5 +1,46 @@
 # Fedora RPM build and publication
 
+## Beta 2
+
+Version `0.2.0-beta.2` combines Phase 2 durable palette recovery/clearer results,
+native GTK4/Qt6 selection previews and the graphical Fedora installer companion.
+See [BETA2_NOTES.md](BETA2_NOTES.md) and [release coordination](RELEASE_COORDINATION.md).
+Build the reviewed committed candidate with
+`python3 -B tools/build-rpm.py --github-beta --release 1`, then build/check its
+clean-HEAD source kit. Publish prerelease `v0.2.0-beta.2` with matching RPM, SRPM,
+installer ZIP, source kit and combined SHA256SUMS. Keep all earlier tags/assets.
+The RPM remains unsigned; no public DNF/COPR repository or signing is introduced.
+
+## Graphical installer release companion
+
+GitHub-beta builds now also generate `*-installer-x86_64.zip` beside the RPM/SRPM.
+It contains the matching RPM, a native **Install Project Largo** launcher with
+embedded Python/GTK code and pinned package identity/SHA256, artwork notices and
+checksums. Extracting the ZIP preserves the launcher's executable permission.
+This requires `gcc` on the build machine. The target is Fedora 44 Workstation
+x86_64 with its Python/PyGObject/GTK4/libadwaita bootstrap stack.
+
+To wrap an existing reviewed RPM without rebuilding it:
+
+```bash
+python3 -B tools/build-rpm-installer.py dist/rpm/REVIEWED.noarch.rpm
+```
+
+Local `build-rpm.py` builds opt in with `--with-installer`; `--github-beta` includes
+the companion automatically. Upload the ZIP along with the RPM, SRPM and source
+kit, and include the ZIP in the release's combined SHA256SUMS. Publication remains
+an explicit action; do not replace historical release assets or claim this
+development addition is already available on GitHub.
+
+The GUI uses fixed-path `pkexec` → Fedora `dnf`, verifies the resulting installed
+identity, and opens Largo unprivileged. It neither replaces GNOME Software's
+plugin nor changes authorization policy. It installs the same native RPM and
+uses the ordinary account-preparation path. See [INSTALLING.md](INSTALLING.md)
+for the confirmed external regression and user workflow. Test the extracted
+download on stock Fedora, including authentication cancellation/retry and a real
+fresh install or update. Do not substitute a source push, mocked DNF or a patched
+GNOME Software instance for that acceptance test.
+
 ## Beta 1 Hotfix 2
 
 Version `0.2.0-beta.1.2` is the desktop regression hotfix: Bibata enrollment and

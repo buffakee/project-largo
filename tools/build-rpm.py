@@ -15,14 +15,15 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import sys
 import tarfile
 
 ROOT = Path(__file__).resolve().parents[1]
 DIRECTORIES = ('src', 'assets/noctalia', 'assets/community', 'assets/appearance',
                'bin', 'desktop', 'packaging', 'LICENSES', 'extras')
 FILES = ('install.py', 'package_entry.py', 'VERSION', 'LICENSE', 'README.md',
-         'GETTING_STARTED.md', 'INTEGRATIONS.md', 'RECOVERY.md', 'THIRD_PARTY.md',
-         'PUBLISHING.md', 'DEVELOPMENT.md', 'RELEASE_VALIDATION.md', 'CONSOLIDATION.md', 'REFERENCE.md',
+          'GETTING_STARTED.md', 'INSTALLING.md', 'INTEGRATIONS.md', 'RECOVERY.md', 'THIRD_PARTY.md',
+         'PUBLISHING.md', 'DEVELOPMENT.md', 'RELEASE_VALIDATION.md', 'PHASE2_NOTES.md', 'PREVIEW_NOTES.md', 'BETA2_NOTES.md', 'CONSOLIDATION.md', 'REFERENCE.md',
          'CHANGELOG.md', 'BETA_NOTES.md', 'HOTFIX_NOTES.md', 'HOTFIX2_NOTES.md', 'requirements-fedora.txt', 'SOURCE_ORIGINS.json', 'UPSTREAM_SNAPSHOT.json')
 BLOCKERS = ('Unrestricted/COPR distribution requires review of the separately licensed Valve artwork and remaining collection attribution.',
             'Community-template contribution licensing is recorded separately in THIRD_PARTY.md.')
@@ -84,11 +85,25 @@ def prepare(release, destination, root=ROOT, github_beta=False):
     return archive, spec_path, metadata
 
 
+def artifacts(build, version, release):
+    """Ignore old versions left in a reused rpmbuild release directory."""
+    prefix = f'project-largo-{version}-{release}.'
+    result = []
+    for directory, suffix in (('RPMS', '.noarch.rpm'), ('SRPMS', '.src.rpm')):
+        matches = [path for path in (build / directory).rglob('*.rpm')
+                   if path.name.startswith(prefix) and path.name.endswith(suffix)]
+        if len(matches) != 1:
+            raise ValueError(f'Expected exactly one current {directory} artifact, found {len(matches)}')
+        result.append((directory, matches[0]))
+    return result
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--release', default='1')
     parser.add_argument('--publishable', action='store_true', help='Require publication eligibility (currently blocked)')
     parser.add_argument('--github-beta', action='store_true', help='Build the explicitly requested GitHub beta with separate artwork notices; not COPR eligibility')
+    parser.add_argument('--with-installer', action='store_true', help='Also build the graphical installer ZIP (included automatically for GitHub-beta builds)')
     args = parser.parse_args()
     if args.publishable:
         raise SystemExit('Public RPM/SRPM builds are blocked:\n- ' + '\n- '.join(BLOCKERS))
@@ -101,12 +116,19 @@ def main():
         raise SystemExit('RPM build failed. Log: ' + str(build / 'build.log') + '\n' + (result.stdout + result.stderr)[-5000:])
     output = ROOT / 'dist/rpm'
     output.mkdir(parents=True, exist_ok=True)
-    for directory in ('RPMS', 'SRPMS'):
-        for path in (build / directory).rglob('*.rpm'):
-            # GitHub normalizes '~' in asset names to '.'. The RPM header keeps
-            # its correct prerelease ordering; download names stay predictable.
-            name = path.name.replace('~', '.') if args.github_beta else path.name
-            shutil.copy2(path, output / name)
+    binary_rpms = []
+    for directory, path in artifacts(build, metadata['rpm_version'], args.release):
+        # GitHub normalizes '~' in asset names to '.'. The RPM header keeps
+        # its correct prerelease ordering; download names stay predictable.
+        name = path.name.replace('~', '.') if args.github_beta else path.name
+        shutil.copy2(path, output / name)
+        if directory == 'RPMS':
+            binary_rpms.append(output / name)
+    if args.github_beta or args.with_installer:
+        if len(binary_rpms) != 1:
+            raise SystemExit('Expected exactly one binary Largo RPM for the graphical installer.')
+        subprocess.run([sys.executable, '-B', str(ROOT / 'tools/build-rpm-installer.py'),
+                        str(binary_rpms[0]), '--output', str(output)], check=True)
     print('UNSIGNED GitHub beta; see BETA_NOTES.md and separate artwork terms.' if args.github_beta else
           'LOCAL-ONLY, UNSIGNED packaging proof. Do not upload RPM or SRPM.')
     print('Build:', metadata['build_id'])

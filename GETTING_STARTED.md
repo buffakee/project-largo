@@ -2,23 +2,30 @@
 
 ## Native package status
 
-Beta 1 Hotfix 2 provides an unsigned Fedora RPM with automatic dependencies, guarded
+For release builds with an **installer-x86_64.zip** attachment, download and
+extract the complete ZIP, double-click **Install Project Largo**, then click
+**Install/Update Project Largo** and authenticate when Fedora asks. After
+verification, click **Open Project Largo**. The installer includes the matching
+RPM; no terminal or separate RPM download is needed. See [INSTALLING.md](INSTALLING.md).
+Beta 2 includes this companion; previous release attachments are unchanged.
+
+Beta 2 provides an unsigned Fedora RPM with automatic dependencies, guarded
 first-account preparation and Largo's **Updates** screen. Download the `.noarch.rpm`
-from [the hotfix release](https://github.com/buffakee/project-largo/releases/tag/v0.2.0-beta.1.2),
+from [the Beta 2 release](https://github.com/buffakee/project-largo/releases/tag/v0.2.0-beta.2),
 verify `SHA256SUMS`, then install with Fedora's package manager:
 
 ```bash
-sudo dnf install "$HOME/Downloads/project-largo-0.2.0.beta.1.2-1.fc44.noarch.rpm"
+sudo dnf install "$HOME/Downloads/project-largo-0.2.0.beta.2-1.fc44.noarch.rpm"
 ```
 
 Open Largo, complete setup and enable User Themes in your GNOME session before
 applying a custom Shell theme. A fresh login may be needed for extension discovery.
 There is no public DNF update repository yet; later beta RPMs can be downloaded
-and installed with DNF. See [BETA_NOTES.md](BETA_NOTES.md) for limitations.
+and installed with DNF. See [BETA2_NOTES.md](BETA2_NOTES.md) for limitations.
 
 This same command upgrades an existing RPM installation; no uninstall is needed.
 Close Largo first, install the RPM, then reopen it to prepare your account. Run
-**Set up / Refresh integrations** and fully reopen Zed and Qt applications.
+**Set up app themes** and fully reopen Zed and Qt applications.
 Hotfix 2 declares the missing process-tools and Xwayland dependencies, corrects
 fresh-account Bibata enrollment and native Zed default-settings enrollment, and
 routes supported GNOME Qt launchers through GTK-framed Xwayland windows. Fresh
@@ -61,7 +68,7 @@ For manual/managed deployment, the complete combined GTK + Qt set remains below
 and in [requirements-fedora.txt](requirements-fedora.txt):
 
 ```bash
-sudo dnf install python3 python3-gobject gtk3 gtk4 libadwaita \
+sudo dnf install python3 python3-gobject python3-pyqt6-base gtk3 gtk4 libadwaita \
   gnome-shell gnome-extensions-app glib2-devel adw-gtk3-theme git zip noctalia \
   qt5ct qt6ct qt5-qtwayland qt6-qtwayland procps-ng xorg-x11-server-Xwayland
 ```

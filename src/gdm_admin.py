@@ -295,8 +295,8 @@ def setup(user):
         print('Administrator setup failed. Recovery operation:', backup.name)
         print('Recovery command: sudo /usr/bin/python3 -I ' + str(Path(__file__).resolve()) + ' restore ' + backup.name)
         raise
-    print('GDM installed. Restore operation:', backup.name)
-    print('No session or GDM restart performed; appearance loads on a future greeter startup.')
+    print('Login-screen theme support installed. Restore operation:', backup.name)
+    print('Your colours will appear the next time the login screen starts. Your desktop session has not been restarted.')
 
 
 def restore(operation):

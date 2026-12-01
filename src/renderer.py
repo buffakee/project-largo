@@ -5,6 +5,23 @@ import re
 import subprocess
 
 
+def gtk_css(text, tokens, mode, major=4):
+    """Finish the same GTK artifact for publication and isolated previews."""
+    if mode == 'light':
+        text += f'''\n/* Light-palette ink accents; retain pastel filled actions. */
+@define-color accent_color {tokens['terminal_normal_magenta']};
+@define-color link_color {tokens['terminal_normal_magenta']};
+@define-color visited_link_color {tokens['terminal_normal_blue']};
+@define-color theme_selected_bg_color {tokens['primary']};
+*:link, link, button.link {{ color: {tokens['terminal_normal_magenta']}; }}
+*:visited {{ color: {tokens['terminal_normal_blue']}; }}
+*:{'focus' if major == 3 else 'focus-visible'} {{ outline-color: {tokens['outline']}; }}
+'''
+        if major == 4:
+            text += f":root {{ --accent-color: {tokens['terminal_normal_magenta']}; }}\n"
+    return text
+
+
 class NoctaliaRenderer:
     def render(self, definition, templates, directory):
         """Return (tokens, artifacts keyed by template index); never publish files."""
