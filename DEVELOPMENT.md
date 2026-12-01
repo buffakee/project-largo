@@ -37,13 +37,25 @@ Default tests mock RPM and authenticated installation; `tools/check-picker.py`
 uses a disposable Broadway display to exercise offer/cancel/auth failure/package
 failure/success/continue paths. Those UI tests never install real system packages.
 
-Combined consolidation results: **187 tests passed, no skips**, with
+Combined consolidation results: **197 tests passed, no skips**, with
 `LARGO_NATIVE_PARITY=1 LARGO_NATIVE_CORE_CHECK=1`, plus
 **38 native GDM stylesheet checks**. GTK sandbox tests use disposable overrides. The
 current inventory is 19 custom palettes / 21 presets / 55 wallpapers / 18 defaults.
 See [CONSOLIDATION.md](CONSOLIDATION.md) for coverage boundaries and remaining work.
 
 ### Native RPM proof
+
+The startup hotfix uses metadata `user_asset_layout=system-v1`: immutable assets
+stay in package-owned directories and account plans are constrained below 200
+files. `tests/test_startup_hotfix.py` guards that budget, checks progress semantics
+and ensures legacy transaction cleanup batches directory flushes without dropping
+preimage durability or concurrent-edit checks. `tools/check-picker.py` exercises
+actual progress-bar updates with a harmless child stream.
+
+`tools/check-rpm.sh OLD NEW --interrupt-first /tmp` additionally interrupts the
+actual Beta 1 installer at item 2753 and upgrades/retries it with the hotfix. A
+persistent test parent can be supplied with `--gui` to measure real first-account
+preparation outside tmpfs. Do not interpret that as testing the user's live VM.
 
 See [PUBLISHING.md](PUBLISHING.md) for builds, namespace lifecycle checks and the
 rootless clean-Fedora repository test. The latter resolves actual dependencies,

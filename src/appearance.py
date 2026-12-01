@@ -10,15 +10,27 @@ import tarfile
 SCHEMA = 'org.gnome.desktop.interface'
 CURSOR = 'Bibata-Modern-Ice'
 ICONS = 'yet-another-monochrome-icon-set'
-ICON_NAMES = (ICONS, 'yamis-noctalia-a', 'yamis-noctalia-b')
+PACKAGE_CURSOR = 'Project-Largo-Bibata'
+PACKAGE_ICONS = 'Project-Largo-YAMIS'
+ICON_NAMES = (ICONS, PACKAGE_ICONS, 'yamis-noctalia-a', 'yamis-noctalia-b')
 
 
-def asset_files(source, home):
+def shared_assets():
+    """Find the new RPM layout without changing source/manual installations."""
+    for root in (Path(__file__).resolve().parent.parent, Path('/usr/share/project-largo')):
+        metadata = root / 'package.json'
+        if metadata.is_file() and json.loads(metadata.read_text()).get('user_asset_layout') == 'system-v1':
+            return root / 'assets/appearance'
+    return None
+
+
+def asset_files(source, home, shared=False):
     """Validate all bundled bytes before returning the installation plan."""
     manifest = json.loads((source / 'manifest.json').read_text())
     if manifest['version'] != 1:
         raise ValueError('Unsupported appearance manifest')
     files = {}
+    wallpapers = set()
     for relative, entry in manifest['files'].items():
         path = source / relative
         if not path.resolve().is_relative_to(source.resolve()):
@@ -27,20 +39,24 @@ def asset_files(source, home):
         if hashlib.sha256(data).hexdigest() != entry['sha256']:
             raise ValueError('Appearance asset checksum mismatch: ' + relative)
         if entry['kind'] == 'wallpaper':
-            files[home / '.local/share/project-largo' / relative] = (data, 0o644)
-    with tarfile.open(source / manifest['icon_archive'], 'r:xz') as archive:
-        for member in archive:
-            path = Path(member.name)
-            if not member.isfile() or path.is_absolute() or '..' in path.parts or path.parts[0] not in (CURSOR, ICONS):
-                raise ValueError('Invalid appearance archive member: ' + member.name)
-            files[home / '.local/share/icons' / path] = (archive.extractfile(member).read(), 0o644)
+            wallpapers.add(relative)
+            if not shared:
+                files[home / '.local/share/project-largo' / relative] = (data, 0o644)
+    if not shared:
+        with tarfile.open(source / manifest['icon_archive'], 'r:xz') as archive:
+            for member in archive:
+                path = Path(member.name)
+                if not member.isfile() or path.is_absolute() or '..' in path.parts or path.parts[0] not in (CURSOR, ICONS):
+                    raise ValueError('Invalid appearance archive member: ' + member.name)
+                files[home / '.local/share/icons' / path] = (archive.extractfile(member).read(), 0o644)
     for name, entry in manifest['themes'].items():
         for relative in entry['wallpapers']:
-            if home / '.local/share/project-largo' / relative not in files:
+            if relative not in wallpapers:
                 raise ValueError('Missing wallpaper for ' + name)
         if entry['default'] is not None and entry['default'] not in entry['wallpapers']:
             raise ValueError('Invalid default wallpaper for ' + name)
-    files[home / '.local/share/project-largo/manifest.json'] = ((source / 'manifest.json').read_bytes(), 0o644)
+    if not shared:
+        files[home / '.local/share/project-largo/manifest.json'] = ((source / 'manifest.json').read_bytes(), 0o644)
     return files
 
 
@@ -85,15 +101,16 @@ def setup(home, write):
     # Enrolling while Vanilla is selected must not replace its stock icons.
     selected = home / '.local/state/oma-theme/gnome.json'
     vanilla = selected.exists() and json.loads(selected.read_text()).get('palette') in ('Vanilla Gnome', 'Vanilla Gnome Dark')
-    obj.set_string('cursor-theme', CURSOR)
+    cursor, icons = (PACKAGE_CURSOR, PACKAGE_ICONS) if shared_assets() else (CURSOR, ICONS)
+    obj.set_string('cursor-theme', cursor)
     if not vanilla:
-        obj.set_string('icon-theme', ICONS)
+        obj.set_string('icon-theme', icons)
     for version in (3, 4):
         path = home / f'.config/gtk-{version}.0/settings.ini'
         text = path.read_text() if path.exists() else ''
-        text = ini_set(text, 'gtk-cursor-theme-name', CURSOR)
+        text = ini_set(text, 'gtk-cursor-theme-name', cursor)
         if not vanilla:
-            text = ini_set(text, 'gtk-icon-theme-name', ICONS)
+            text = ini_set(text, 'gtk-icon-theme-name', icons)
         write(path, text.encode(), 0o644)
     Gio.Settings.sync()
     return True
@@ -106,7 +123,7 @@ def restore_setup(home, write):
         return
     record = json.loads(state.read_text())
     obj = Gio.Settings.new(SCHEMA)
-    owned = {'cursor-theme': (CURSOR,), 'icon-theme': (*ICON_NAMES, 'Adwaita')}
+    owned = {'cursor-theme': (CURSOR, PACKAGE_CURSOR), 'icon-theme': (*ICON_NAMES, 'Adwaita')}
     for key, old in record['settings'].items():
         if obj.get_string(key) in owned[key]:
             obj.reset(key) if old is None else obj.set_value(key, GLib.Variant.parse(None, old, None, None))
@@ -116,7 +133,7 @@ def restore_setup(home, write):
             continue
         text = path.read_text()
         for key, old in record['gtk'][str(version)].items():
-            allowed = (CURSOR,) if key == 'gtk-cursor-theme-name' else (*ICON_NAMES, 'Adwaita')
+            allowed = (CURSOR, PACKAGE_CURSOR) if key == 'gtk-cursor-theme-name' else (*ICON_NAMES, 'Adwaita')
             if ini_value(text, key) in allowed:
                 text = ini_set(text, key, old)
         write(path, text.encode(), 0o644)
@@ -125,7 +142,8 @@ def restore_setup(home, write):
 
 
 def default_wallpaper(engine, name):
-    manifest_path = engine.HOME / '.local/share/project-largo/manifest.json'
+    shared = shared_assets()
+    manifest_path = (shared / 'manifest.json') if shared else engine.HOME / '.local/share/project-largo/manifest.json'
     if not manifest_path.is_file():
         return False
     manifest = json.loads(manifest_path.read_text())
@@ -152,4 +170,4 @@ def enroll_icons(engine):
     obj = Gio.Settings.new(SCHEMA)
     # Preserve deliberately selected third-party themes after initial setup.
     if obj.get_string('icon-theme') == 'Adwaita':
-        obj.set_string('icon-theme', ICONS)
+        obj.set_string('icon-theme', PACKAGE_ICONS if shared_assets() else ICONS)

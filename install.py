@@ -1,6 +1,7 @@
 #!/usr/bin/python3
 """Install the current Project Largo snapshot into the calling user's home."""
 import argparse
+import contextlib
 import fcntl
 import functools
 import hashlib
@@ -18,6 +19,16 @@ import appearance
 ROOT = Path(__file__).resolve().parent
 HOME = Path.home()
 BACKUP = HOME / '.local/state/oma-theme/project-largo-install'
+_DIRECTORY_BATCH = None
+
+
+def notify(progress, phase, message, current=0, total=0, item=''):
+    if progress:
+        try:
+            progress(dict(phase=phase, message=message, current=current, total=total, item=item))
+        except Exception:
+            # A disappearing progress consumer must not compromise recovery.
+            pass
 
 
 def digest(data):
@@ -111,7 +122,8 @@ def plan(home=HOME):
         if 'noctalia.css' not in text:
             text += '\n/* Project Largo palette colors */\n@import url("noctalia.css");\n'
         files[path] = (text.encode(), 0o644)
-    files.update(appearance.asset_files(ROOT / 'assets/appearance', home))
+    shared = packaged and json.loads((ROOT / 'package.json').read_text()).get('user_asset_layout') == 'system-v1'
+    files.update(appearance.asset_files(ROOT / 'assets/appearance', home, shared=shared))
     return files
 
 
@@ -142,11 +154,35 @@ def write(path, data, mode, *, expected=UNCHECKED, destination=None):
 
 
 def sync_directory(path):
+    if _DIRECTORY_BATCH is not None:
+        _DIRECTORY_BATCH.add(Path(path))
+        return
     fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
     try:
         os.fsync(fd)
     finally:
         os.close(fd)
+
+
+@contextlib.contextmanager
+def batch_directory_sync():
+    """Recovery preimages remain durable; sync each restored directory once.
+
+    An interrupted rollback accepts either preimage or installed bytes, so it
+    can safely repeat these operations. Flush before retiring its durable journal.
+    """
+    global _DIRECTORY_BATCH
+    if _DIRECTORY_BATCH is not None:
+        yield
+        return
+    pending = set()
+    _DIRECTORY_BATCH = pending
+    try:
+        yield
+    finally:
+        _DIRECTORY_BATCH = None
+        for path in sorted(pending):
+            sync_directory(path)
 
 
 def file_state(path):
@@ -166,20 +202,21 @@ def retire_transaction(directory):
     shutil.rmtree(retired)
 
 
-def recover_transaction(dry_run=False):
+def recover_transaction(dry_run=False, progress=None):
     directory = BACKUP / 'transaction'
     if not directory.exists():
         return
     if dry_run:
         raise SystemExit('Interrupted installer transaction found; rerun install or uninstall to recover it first.')
+    notify(progress, 'recover', 'Checking interrupted setup…')
     journal = directory / 'journal.json'
     if not journal.exists():
         # Preparation never publishes until the complete journal is durable.
         retire_transaction(directory)
         return
     entries = json.loads(journal.read_text())
-    progress = directory / 'progress.json'
-    attempted = json.loads(progress.read_text()) if progress.exists() else -1
+    progress_file = directory / 'progress.json'
+    attempted = json.loads(progress_file.read_text()) if progress_file.exists() else -1
 
     def validate(i, entry):
         path = Path(entry['path'])
@@ -200,26 +237,31 @@ def recover_transaction(dry_run=False):
             data = (directory / str(i)).read_bytes()
             if digest(data) != entry['before']['sha256']:
                 raise SystemExit('Installer transaction backup checksum mismatch: ' + str(i))
-    for i in range(attempted, -1, -1):
-        entry = entries[i]
-        if validate(i, entry) == entry['before']:
-            continue
-        path = Path(entry['path'])
-        if entry['before'] is None:
-            path.unlink()
-            sync_directory(path.parent)
-        else:
-            write(path, (directory / str(i)).read_bytes(), entry['before']['mode'],
-                  expected=entry['after'], destination=Path(entry['destination']))
+        if i % 64 == 0 or i + 1 == len(entries):
+            notify(progress, 'recover-check', 'Checking interrupted setup…', i + 1, len(entries))
+    with batch_directory_sync():
+        for done, i in enumerate(range(attempted, -1, -1), 1):
+            entry = entries[i]
+            if validate(i, entry) != entry['before']:
+                path = Path(entry['path'])
+                if entry['before'] is None:
+                    path.unlink()
+                    sync_directory(path.parent)
+                else:
+                    write(path, (directory / str(i)).read_bytes(), entry['before']['mode'],
+                          expected=entry['after'], destination=Path(entry['destination']))
+            if done % 32 == 0 or done == attempted + 1:
+                notify(progress, 'recover', 'Recovering interrupted setup…', done, attempted + 1)
     retire_transaction(directory)
     print('Recovered interrupted installer publication; previous installation restored.')
 
 
-def publish_transaction(files, committed=()):
+def publish_transaction(files, committed=(), progress=None):
     directory = BACKUP / 'transaction'
     directory.mkdir(mode=0o700)
     sync_directory(BACKUP)
     entries = []
+    notify(progress, 'prepare', 'Preparing recoverable configuration changes…', total=len(files))
     try:
         for i, (destination, (data, mode)) in enumerate(files.items()):
             path = destination.resolve()
@@ -230,23 +272,29 @@ def publish_transaction(files, committed=()):
                     raise SystemExit('File changed during transaction preparation: ' + str(path))
                 write(directory / str(i), original, 0o600)
             entries.append({'path': str(path), 'destination': str(destination), 'before': before,
-                            'after': {'sha256': digest(data), 'mode': mode}})
+                             'after': {'sha256': digest(data), 'mode': mode}})
+            if i % 32 == 0 or i + 1 == len(files):
+                notify(progress, 'prepare', 'Preparing recoverable configuration changes…', i + 1, len(files))
         write(directory / 'journal.json', json.dumps(entries).encode(), 0o600)
         check_owned(committed, 'reinstalling')
         for i, ((destination, (data, mode)), entry) in enumerate(zip(files.items(), entries)):
+            notify(progress, 'publish', 'Installing account configuration…', i, len(files), destination.name)
             path = Path(entry['path'])
             if destination.resolve() != path or file_state(path) != entry['before']:
                 raise SystemExit('File changed during installer publication: ' + str(destination))
             # Persist intent before publication: recovery accepts old OR new bytes.
             write(directory / 'progress.json', json.dumps(i).encode(), 0o600)
             write(path, data, mode, expected=entry['before'], destination=destination)
+        notify(progress, 'verify', 'Verifying account configuration…', total=len(entries))
         # Recheck every published file before treating the manifest as committed.
-        for entry in entries:
+        for i, entry in enumerate(entries):
             if Path(entry['destination']).resolve() != Path(entry['path']) or file_state(Path(entry['path'])) != entry['after']:
                 raise SystemExit('File changed before installer commit: ' + entry['destination'])
+            if i % 32 == 0 or i + 1 == len(entries):
+                notify(progress, 'verify', 'Verifying account configuration…', i + 1, len(entries))
         retire_transaction(directory)
     except (Exception, SystemExit):
-        recover_transaction()
+        recover_transaction(progress=progress)
         raise
 
 
@@ -267,12 +315,14 @@ def installer_lock(function):
 
 
 @installer_lock
-def install(dry_run=False, migrate_local=False, only_changed=False):
-    recover_transaction(dry_run)
+def install(dry_run=False, migrate_local=False, only_changed=False, progress=None):
+    notify(progress, 'check', 'Checking your account and previous setup…')
+    recover_transaction(dry_run, progress=progress)
     manifest = BACKUP / 'files.json'
     records = json.loads(manifest.read_text()) if manifest.exists() else []
     committed = json.loads(json.dumps(records))
     check_owned(records, 'reinstalling')
+    notify(progress, 'assets', 'Checking packaged resources…')
     files = plan()
     if migrate_local:
         # A pre-installer installation already owns the user's appearance.
@@ -332,7 +382,8 @@ def install(dry_run=False, migrate_local=False, only_changed=False):
         if not publication:
             print('Project Largo user deployment already matches this package.')
             return
-    publish_transaction(publication, committed)
+    publish_transaction(publication, committed, progress=progress)
+    notify(progress, 'finish', 'Finishing account setup…')
     enrolled = appearance.setup(HOME, write)
     print('Installed Project Largo, associated wallpapers, Bibata Modern Ice and YAMIS icons.')
     print('Selected Bibata/YAMIS for initial appearance setup.' if enrolled else 'Existing appearance enrollment retained; selections preserved.')

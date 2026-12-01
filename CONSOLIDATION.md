@@ -89,7 +89,7 @@ See [RECOVERY.md](RECOVERY.md) before removing sources or resolving a conflict.
 
 ## Verification record
 
-The combined consolidation suite passed **187 tests with no skips**, with
+The combined consolidation suite passed **197 tests with no skips**, with
 `LARGO_NATIVE_PARITY=1 LARGO_NATIVE_CORE_CHECK=1`. This includes installed-source
 setup/apply/Vanilla/recovery and native rendering of all 19 palettes. Separately,
 **38 native GDM stylesheet checks** and exact Vanilla resource equality passed.

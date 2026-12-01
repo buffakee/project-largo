@@ -23,7 +23,7 @@ DIRECTORIES = ('src', 'assets/noctalia', 'assets/community', 'assets/appearance'
 FILES = ('install.py', 'package_entry.py', 'VERSION', 'LICENSE', 'README.md',
          'GETTING_STARTED.md', 'INTEGRATIONS.md', 'RECOVERY.md', 'THIRD_PARTY.md',
          'PUBLISHING.md', 'DEVELOPMENT.md', 'CONSOLIDATION.md', 'REFERENCE.md',
-         'CHANGELOG.md', 'BETA_NOTES.md', 'requirements-fedora.txt', 'SOURCE_ORIGINS.json', 'UPSTREAM_SNAPSHOT.json')
+         'CHANGELOG.md', 'BETA_NOTES.md', 'HOTFIX_NOTES.md', 'requirements-fedora.txt', 'SOURCE_ORIGINS.json', 'UPSTREAM_SNAPSHOT.json')
 BLOCKERS = ('Unrestricted/COPR distribution requires review of the separately licensed Valve artwork and remaining collection attribution.',
             'Community-template contribution licensing is recorded separately in THIRD_PARTY.md.')
 
@@ -56,6 +56,7 @@ def prepare(release, destination, root=ROOT, github_beta=False):
     metadata = dict(schema_version=1, name='project-largo', version=display, rpm_version=version,
                     release=release, source_sha256=fingerprint, build_id=f'{version}-{release}:{fingerprint}',
                     local_only=not github_beta, channel='github-beta' if github_beta else 'local-proof',
+                    user_asset_layout='system-v1',
                     publication_blockers=list(BLOCKERS))
     commit = subprocess.run(['git', '-C', str(root), 'rev-parse', 'HEAD'], capture_output=True, text=True)
     metadata['source_commit'] = commit.stdout.strip() if commit.returncode == 0 else None

@@ -21,8 +21,13 @@ Packaged with **19 custom palettes** (including light Bubblegum), stock **GNOME 
 
 [![GNOME Activities overview with the Largo palette, matching wallpaper and cream-colored YAMIS icons](assets/screenshots/largo-gnome-overview.png)](assets/screenshots/largo-gnome-overview.png)
 
-**Version:** `0.2.0-beta.1` · **Target:** Fedora 44 / GNOME Shell 50 ·
-**Distribution:** first public beta · [Release notes](BETA_NOTES.md)
+**Development version:** `0.2.0-beta.2` startup hotfix candidate · **Target:** Fedora 44 / GNOME Shell 50
+
+**Beta 1 has a known slow first-account setup issue on persistent/virtual disks.**
+The hotfix on `main` moves immutable assets into the RPM, bounds account setup to
+under 200 planned files, adds progress and batches interrupted-setup directory
+flushes. See [HOTFIX_NOTES.md](HOTFIX_NOTES.md). The existing Beta 1 release assets
+are unchanged; this repository fix is not automatically applied to that RPM.
 
 Beta 1 consolidates the earlier Alpha installer and newer local desktop features
 into one application. See [CONSOLIDATION.md](CONSOLIDATION.md) for implementation
@@ -171,7 +176,7 @@ or installed**. Stock GTK clients can still need reopening; see
 - Fedora RPM and user-local source installation are offered. Flatpak/AppImage
   distribution, other distributions and non-default XDG layouts remain unverified.
 
-The combined consolidation suite passed **187 tests with no skips**
+The combined consolidation suite passed **197 tests with no skips**
 and **38 native GDM stylesheet checks**. Original Alpha verification is retained
 separately in [Alpha notes](ALPHA_NOTES.md). These results do not establish real
 Flatpak enrollment, physical clean-GNOME application visuals or actual GDM login

@@ -7,6 +7,8 @@ from pathlib import Path
 import runpy
 import subprocess
 import sys
+import time
+from collections import deque
 
 ROOT = Path(__file__).resolve().parent
 
@@ -37,7 +39,9 @@ def prepare(root=ROOT):
     # The packaged application runs directly from the system payload. Its
     # per-user source copies are legacy/helper compatibility deployments only.
     # One package build controls both; user edits block rather than being lost.
-    installer.install(migrate_local=True, only_changed=True)
+    def progress(event):
+        print('LARGO_PREPARE ' + json.dumps(event), flush=True)
+    installer.install(migrate_local=True, only_changed=True, progress=progress)
 
 
 def graphical_preparation(root=ROOT):
@@ -55,13 +59,37 @@ def graphical_preparation(root=ROOT):
     box.append(spinner)
     label = Gtk.Label(label='Preparing Project Largo for your account…\nExisting appearance selections are preserved.', wrap=True)
     box.append(label)
+    bar = Gtk.ProgressBar(show_text=True)
+    box.append(bar)
     close = Gtk.Button(label='Close', visible=False)
     box.append(close)
     window.set_content(box)
     loop = GLib.MainLoop()
-    result = {'busy': True, 'ok': False}
+    result = {'busy': True, 'ok': False, 'last_event': time.monotonic(),
+              'message': 'Checking your account…'}
     window.connect('close-request', lambda _: True if result['busy'] else (loop.quit() or False))
     close.connect('clicked', lambda _: loop.quit())
+    def update(event):
+        message = event.get('message', 'Preparing your account…')
+        current, total = event.get('current', 0), event.get('total', 0)
+        if total:
+            bar.set_fraction(min(1.0, current / total))
+            bar.set_text(f'{current} of {total}')
+        else:
+            bar.set_fraction(0)
+            bar.set_text(message)
+        if event.get('item'):
+            message += '\n' + event['item']
+        result.update(last_event=time.monotonic(), message=message)
+        label.set_label(message)
+        return False
+    def heartbeat():
+        if result['busy']:
+            if time.monotonic() - result['last_event'] > 15:
+                label.set_label(result['message'] + '\nStill waiting on this step. Setup has not finished.')
+            if bar.get_fraction() == 0:
+                bar.pulse()
+        return True
     def finish(code, detail):
         result.update(busy=False, ok=code == 0)
         spinner.stop()
@@ -74,14 +102,26 @@ def graphical_preparation(root=ROOT):
         return False
     def worker():
         try:
-            process = subprocess.run(['/usr/bin/python3', str(root / 'package_entry.py'), '--prepare-user'],
-                                     capture_output=True, text=True)
-            GLib.idle_add(finish, process.returncode, process.stderr or process.stdout)
+            tail = deque(maxlen=80)
+            with subprocess.Popen(['/usr/bin/python3', str(root / 'package_entry.py'), '--prepare-user'],
+                                  stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors='replace') as process:
+                for line in process.stdout:
+                    if line.startswith('LARGO_PREPARE '):
+                        try:
+                            GLib.idle_add(update, json.loads(line[len('LARGO_PREPARE '):]))
+                        except ValueError:
+                            tail.append(line)
+                    else:
+                        tail.append(line)
+                code = process.wait()
+            GLib.idle_add(finish, code, ''.join(tail))
         except OSError as error:
             GLib.idle_add(finish, 1, str(error))
     window.present()
+    timer = GLib.timeout_add_seconds(1, heartbeat)
     threading.Thread(target=worker, daemon=True).start()
     loop.run()
+    GLib.source_remove(timer)
     window.destroy()
     return result['ok']
 

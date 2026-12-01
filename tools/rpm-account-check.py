@@ -6,6 +6,7 @@ from pathlib import Path
 import subprocess
 import sys
 import time
+import tempfile
 
 
 def run(args, **kwargs):
@@ -27,7 +28,8 @@ def main():
     original = '{"palette":"oma Catppuccin","previous_palette":"oma Largo"}\n'
     personal = home / '.config/qt6ct/qt6ct.conf'
     provenance = home / '.local/state/oma-theme/project-largo-install/provenance.json'
-    if phase == 'first':
+    if phase in ('first', 'interrupted'):
+        started = time.monotonic()
         assert list(home.iterdir()) == [], 'RPM transaction modified account'
         assert (root / 'usr/bin/project-largo').is_file()
         state.parent.mkdir(parents=True)
@@ -35,9 +37,31 @@ def main():
         state.with_name('wallpapers.json').write_text('{"personal-memory":"preserve"}\n')
         personal.parent.mkdir(parents=True)
         personal.write_text('[Fonts]\ngeneral=Personal font\n')
+        if phase == 'interrupted':
+            code = '''import importlib.util, json, os, pathlib
+p = pathlib.Path(''' + repr(str(payload / 'install.py')) + ''')
+s = importlib.util.spec_from_file_location("interrupted_beta1", p)
+m = importlib.util.module_from_spec(s); s.loader.exec_module(m)
+original = m.write
+def stop_after_intent(path, data, mode, **kwargs):
+    original(path, data, mode, **kwargs)
+    if path.name == "progress.json" and path.parent.name == "transaction" and json.loads(data) == 2752:
+        os._exit(77)
+m.write = stop_after_intent
+m.install(migrate_local=True, only_changed=True)
+'''
+            stopped = subprocess.run([sys.executable, '-B', '-c', code], env=env,
+                                     capture_output=True, text=True, timeout=180)
+            assert stopped.returncode == 77, stopped.stdout + stopped.stderr
+            transaction = provenance.parent / 'transaction'
+            assert json.loads((transaction / 'progress.json').read_text()) == 2752
+            assert len(json.loads((transaction / 'journal.json').read_text())) > 6000
+            (home / 'first-build.json').write_text(json.dumps({'package': json.loads((payload / 'package.json').read_text())}))
+            print('PASS: retained actual Beta 1 transaction interrupted at item 2753')
+            return
         if sys.argv[4:] == ['--gui']:
-            runtime = home / 'runtime'
-            runtime.mkdir(mode=0o700)
+            display_directory = tempfile.TemporaryDirectory(prefix='largo-rpm-display-')
+            runtime = Path(display_directory.name)
             gui_env = dict(env, GDK_BACKEND='broadway', BROADWAY_DISPLAY=':31',
                            XDG_RUNTIME_DIR=str(runtime), GTK_USE_PORTAL='0', GTK_A11Y='none')
             with subprocess.Popen(['/usr/bin/gtk4-broadwayd', '--address=127.0.0.1', '--port=0', ':31'],
@@ -55,9 +79,11 @@ def main():
                 finally:
                     server.terminate()
                     server.wait(timeout=10)
+                    display_directory.cleanup()
         else:
             run([sys.executable, '-B', entry, '--prepare-user'], env=env)
         (home / 'first-build.json').write_text(provenance.read_text())
+        print('First-account preparation seconds:', round(time.monotonic() - started, 3))
     elif phase == 'upgrade':
         before = json.loads((home / 'first-build.json').read_text())
         assert json.loads((payload / 'package.json').read_text())['build_id'] != before['package']['build_id']
@@ -83,6 +109,15 @@ def main():
         raise SystemExit('Unknown check phase')
     if phase != 'removed':
         assert len(run([sys.executable, '-B', entry, 'list'], env=env).splitlines()) == 21
+        if json.loads((payload / 'package.json').read_text()).get('user_asset_layout') == 'system-v1':
+            count = json.loads(provenance.read_text())['planned_files']
+            assert count < 200, ('First-account write budget regressed', count)
+            assert (root / 'usr/share/icons/Project-Largo-YAMIS/index.theme').is_file()
+            assert (root / 'usr/share/icons/Project-Largo-Bibata/cursors/left_ptr').is_file()
+            if phase == 'first':
+                assert not (home / '.local/share/icons/yet-another-monochrome-icon-set').exists()
+                assert not (home / '.local/share/project-largo/wallpapers').exists()
+            print('Shared asset layout: account plan', count, 'files (budget <200)')
     assert state.read_text() == original
     assert 'Personal font' in personal.read_text()
     assert 'preserve' in state.with_name('wallpapers.json').read_text()

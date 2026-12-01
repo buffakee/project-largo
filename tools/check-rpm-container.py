@@ -45,7 +45,16 @@ runuser -u largo-test -- env HOME=/home/largo-test GSETTINGS_BACKEND=memory \
   /usr/bin/project-largo --prepare-user
 runuser -u largo-test -- env HOME=/home/largo-test GSETTINGS_BACKEND=memory \
   python3 -c 'import sys;sys.path.insert(0,"/usr/share/project-largo/src");import updates;r=updates.check();print(r);assert not r["available"] and "up to date" in r["detail"],r'
+runuser -u largo-test -- env HOME=/home/largo-test GSETTINGS_BACKEND=memory \
+  python3 -c 'import json,pathlib,sys;sys.path.insert(0,"/usr/share/project-largo/src");import appearance;p=pathlib.Path.home()/".local/state/oma-theme/project-largo-install/provenance.json";r=json.loads(p.read_text());assert r["planned_files"]<200;assert appearance.shared_assets() is not None;print("LARGO-PASS: bounded shared-asset account setup",r["planned_files"])'
+runuser -u largo-test -- env HOME=/home/largo-test GSETTINGS_BACKEND=memory \
+  python3 -c 'import pathlib,runpy;from gi.repository import Gio;home=pathlib.Path.home();m=runpy.run_path(str(home/".config/noctalia/yamis-colour.py"));source=m["PACKAGE_SOURCE"];assert (source/"index.theme").is_file();before=(source/"index.theme").read_bytes();out=home/".cache/largo-shared-icons-check";m["render"](source,out,"#123456");assert (source/"index.theme").read_bytes()==before;assert (out/"index.theme").is_file();print("LARGO-PASS: read-only shared YAMIS source renders user-owned palette icons")'
 printf '%s\n' 'LARGO-PASS: real user update discovery, DNF repository upgrade and account migration'
+useradd --create-home largo-fresh
+runuser -u largo-fresh -- env HOME=/home/largo-fresh GSETTINGS_BACKEND=memory \
+  /usr/bin/project-largo --prepare-user
+runuser -u largo-fresh -- env HOME=/home/largo-fresh GSETTINGS_BACKEND=memory \
+  python3 -c 'import json,pathlib;h=pathlib.Path.home();r=json.loads((h/".local/state/oma-theme/project-largo-install/provenance.json").read_text());assert r["planned_files"]<200;assert not (h/".local/share/icons/yet-another-monochrome-icon-set").exists();assert not (h/".local/share/project-largo/wallpapers").exists();print("LARGO-PASS: fresh hotfix account uses shared assets",r["planned_files"])'
 rpm -e project-largo
 test ! -e /usr/bin/project-largo
 test -f /home/largo-test/.local/state/oma-theme/project-largo-install/provenance.json

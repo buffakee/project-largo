@@ -1,5 +1,17 @@
 # Fedora RPM build and publication
 
+## Startup hotfix on main
+
+Current development version `0.2.0-beta.2` contains the shared-asset/progress
+hotfix in HOTFIX_NOTES.md. It is not yet a published release. The existing Beta 1
+tag and attachments are retained unchanged. Check out the Beta 1 tag to reproduce
+the historical commands in its section below; current-main builds use VERSION.
+
+The RPM expands icon/cursor bases into uniquely named system theme directories;
+wallpapers remain in the system payload. Guarded user helper/configuration
+deployment remains, but no immutable assets are copied into each native account.
+Source/manual asset-copy installation remains a separate supported path.
+
 ## Beta 1 publication
 
 Version `0.2.0-beta.1` is the first explicitly requested **GitHub prerelease**.

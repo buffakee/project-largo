@@ -12,6 +12,7 @@ from pathlib import Path
 HOME = Path.home()
 ICONS = HOME / ".local/share/icons"
 SOURCE = "yet-another-monochrome-icon-set"
+PACKAGE_SOURCE = Path('/usr/share/icons/Project-Largo-YAMIS')
 SLOTS = ("yamis-noctalia-a", "yamis-noctalia-b")
 STATE = HOME / ".local/state/noctalia"
 GSETTINGS = ["/usr/bin/gsettings"]
@@ -122,7 +123,7 @@ def main():
         accent = json.loads((STATE / "yamis-colour.json").read_text())["accent"]
         current = subprocess.check_output(
             GSETTINGS + ["get", SCHEMA, "icon-theme"], text=True).strip().strip("'")
-        if current not in (SOURCE, *SLOTS):
+        if current not in (SOURCE, 'Project-Largo-YAMIS', *SLOTS):
             print("YAMIS: another icon theme is selected; leaving it selected")
             return
         marker = ICONS / current / ".noctalia-accent"
@@ -139,7 +140,8 @@ def main():
             if not (destination / ".noctalia-accent").exists():
                 raise RuntimeError(f"Refusing to replace an unowned directory: {destination}")
             shutil.rmtree(destination)
-        count = render(ICONS / SOURCE, destination, accent)
+        source = PACKAGE_SOURCE if (PACKAGE_SOURCE / 'index.theme').is_file() else ICONS / SOURCE
+        count = render(source, destination, accent)
         for version in (3, 4):
             settings = HOME / f".config/gtk-{version}.0/settings.ini"
             parser = configparser.ConfigParser(interpolation=None)

@@ -1,5 +1,14 @@
 # Recovery and removal
 
+## Interrupted Beta 1 preparation
+
+The startup hotfix validates and recovers the existing transaction format before
+preparing the smaller account deployment. It syncs restored directory entries
+once per directory before retiring the journal; restored file preimages remain
+individually durable. Any unrecognized concurrent edit still blocks recovery.
+Do not delete a pending journal or start two preparation runs. A worker in kernel
+I/O wait must finish/stop before the new process can acquire the account lock.
+
 ## Qt integration recovery
 
 Native `qt5`/`qt6` integration operations include configuration, generated palettes

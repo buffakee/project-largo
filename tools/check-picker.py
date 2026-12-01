@@ -125,8 +125,43 @@ def worker():
         pump(lambda: not app.update_busy)
         assert app.update_restart.get_visible()
     app.update_window.destroy()
+    # Exercise first-account progress with real GTK widgets and a harmless fake
+    # child stream. No account installer or package transaction is started here.
+    import runpy
+    from gi.repository import Gtk
+    entry = runpy.run_path(str(ROOT / 'package_entry.py'))
+    class ProgressChild:
+        def __enter__(self):
+            return self
+        def __exit__(self, *args):
+            return False
+        @property
+        def stdout(self):
+            for current in (2, 4):
+                yield 'LARGO_PREPARE ' + json.dumps(dict(message='Installing account configuration…', current=current, total=4)) + '\n'
+                time.sleep(0.2)
+        def wait(self):
+            return 0
+    seen = []
+    def inspect_progress():
+        for window in Gtk.Window.list_toplevels():
+            if window.get_title() != 'Project Largo setup':
+                continue
+            child = window.get_content().get_first_child()
+            while child:
+                if isinstance(child, Gtk.ProgressBar) and child.get_text() in ('2 of 4', '4 of 4'):
+                    seen.append(child.get_text())
+                child = child.get_next_sibling()
+        return True
+    timer = GLib.timeout_add(20, inspect_progress)
+    try:
+        with patch.object(subprocess, 'Popen', return_value=ProgressChild()):
+            assert entry['graphical_preparation']()
+        assert seen, 'First-account progress was never displayed'
+    finally:
+        GLib.source_remove(timer)
     app.window.destroy()
-    print('PASS: headless GTK setup/dependency and package-update controls, cancellation/retry/success/reopen; no real package installation')
+    print('PASS: headless GTK setup/update controls and streamed account-preparation progress; no real package installation')
 
 
 if __name__ == '__main__':

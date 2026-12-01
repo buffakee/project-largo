@@ -34,6 +34,7 @@ install -m 0755 packaging/rpm-launcher %{buildroot}%{_bindir}/project-largo
 ln -s project-largo %{buildroot}%{_bindir}/oma-theme
 install -m 0644 packaging/oma-themes.desktop %{buildroot}%{_datadir}/applications/
 install -m 0644 packaging/io.github.buff.OmaThemes.metainfo.xml %{buildroot}%{_metainfodir}/
+python3 packaging/install_shared_assets.py %{buildroot}%{_datadir}/icons
 
 %check
 python3 -c 'import ast,pathlib; [ast.parse(p.read_text()) for p in pathlib.Path("src").glob("*.py")]'
@@ -44,6 +45,8 @@ python3 -c 'import ast,pathlib; [ast.parse(p.read_text()) for p in pathlib.Path(
 %{_datadir}/applications/oma-themes.desktop
 %{_metainfodir}/io.github.buff.OmaThemes.metainfo.xml
 %{_datadir}/project-largo/
+%{_datadir}/icons/Project-Largo-Bibata/
+%{_datadir}/icons/Project-Largo-YAMIS/
 
 %changelog
 * Mon Nov 30 2026 Project Largo maintainers - @RPM_VERSION@-@RELEASE@

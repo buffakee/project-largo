@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.2.0-beta.2 — startup hotfix candidate
+
+- Keep immutable wallpapers in the system RPM payload and install icon/cursor
+  bases as uniquely named system themes. Native first-account planning no longer
+  expands and durably copies more than 6,000 static assets into each account.
+- Stream preparation/recovery/verification progress into a progress bar; show
+  when a step has stopped reporting progress rather than displaying only a spinner.
+- Recover interrupted Beta 1 copies with one flush per restored directory,
+  retaining durable file preimages, whole-journal validation and conflict checks.
+- Keep source/manual asset deployment compatible. Palette-colored icon slots
+  remain user-owned and are generated from the read-only packaged base.
+- Add a regression budget of fewer than 200 planned account files. The published
+  Beta 1 release and tag are not rewritten by this repository hotfix.
+
 ## 0.2.0-beta.1 — 2026-11-30
 
 - First unified GitHub beta, with Fedora RPM/SRPM and source release artifacts.
