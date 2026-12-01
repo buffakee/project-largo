@@ -141,6 +141,45 @@ def restore_setup(home, write):
     state.unlink()
 
 
+def repair_package_cursor(home, write):
+    """Repair the old RPM's default-cursor adoption, never later personal choices.
+
+    Only old package migrations call this. The original adoption record remains
+    byte-identical (older installers own it); restoration still uses that baseline.
+    """
+    from gi.repository import Gio
+    state = home / '.local/state/oma-theme/appearance-install.json'
+    manifest = home / '.local/state/oma-theme/project-largo-install/files.json'
+    marker = state.with_name('package-cursor-repair.json')
+    pending = marker.exists() and json.loads(marker.read_text()).get('status') == 'pending'
+    if (marker.exists() and not pending) or not state.is_file() or not manifest.is_file() or not shared_assets():
+        return False
+    # Only the buggy installer-owned adoption record is eligible, not ordinary
+    # appearance enrollment or a separately configured source-managed baseline.
+    records = json.loads(manifest.read_text())
+    if not any(item['path'] == str(state) for item in records):
+        return False
+    record = json.loads(state.read_text())
+    obj = Gio.Settings.new(SCHEMA)
+    before = record['settings'].get('cursor-theme')
+    allowed = ('Adwaita', PACKAGE_CURSOR) if pending else ('Adwaita',)
+    if before not in (None, "'Adwaita'") or obj.get_string('cursor-theme') not in allowed:
+        return False
+    paths = [home / f'.config/gtk-{version}.0/settings.ini' for version in (3, 4)]
+    texts = [path.read_text() if path.exists() else '' for path in paths]
+    if any(ini_value(text, 'gtk-cursor-theme-name') not in (None, *allowed) for text in texts):
+        return False
+    # The marker records intent before updating settings. Leave it pending on an
+    # exception so preparation can retry instead of claiming successful repair.
+    write(marker, b'{"version":1,"status":"pending"}\n', 0o600)
+    for path, text in zip(paths, texts):
+        write(path, ini_set(text, 'gtk-cursor-theme-name', PACKAGE_CURSOR).encode(), 0o644)
+    obj.set_string('cursor-theme', PACKAGE_CURSOR)
+    Gio.Settings.sync()
+    write(marker, b'{"version":1,"status":"complete"}\n', 0o600)
+    return True
+
+
 def default_wallpaper(engine, name):
     shared = shared_assets()
     manifest_path = (shared / 'manifest.json') if shared else engine.HOME / '.local/share/project-largo/manifest.json'

@@ -1,4 +1,4 @@
-"""Native Zed palette planner; only initialized user settings, never workspaces.
+"""Native Zed palette planner; user appearance settings, never workspaces.
 
 Preserves JSONC comments and unrelated overrides. Publication and conflict-aware
 recovery belong to the caller's transaction, not a private engine import.
@@ -195,20 +195,25 @@ def style(p, ansi):
     return s
 
 
-def plan(home, palette=None, ansi=None, vanilla=False, dark=False, *, mode=None):
+def plan(home, palette=None, ansi=None, vanilla=False, dark=False, *, mode=None, initialize=False):
     if not _c['installed'](('zed', 'zeditor')):
         return {}
     path = _c['target'](home, '.config/zed/settings.json')
-    if not path.is_file():
+    # Render staging uses a synthetic home: it must not manufacture preferences
+    # that the engine would then publish over the actual user's settings. Only
+    # the explicit journaled adapter opts into first-time file creation.
+    if not path.is_file() and not initialize:
         return {}
+    text = path.read_text() if path.is_file() else '{}\n'
     if vanilla:
-        return {path: merge(path.read_text(), 'One Dark' if dark else 'One Light').encode()}
+        return {path: merge(text, 'One Dark' if dark else 'One Light').encode()}
     if ansi is None:
         raise ValueError('Pass rendered ANSI data explicitly; no implicit state-file reads')
     theme = {'mode': _c['mode'](palette, mode), 'light': NAMES[1], 'dark': NAMES[0]}
+    appearance_style = style(palette, ansi)
     family = {'$schema': 'https://zed.dev/schema/themes/v0.2.0.json', 'name': 'Project Largo',
               'author': 'Project Largo', 'themes': [
-                  {'name': NAMES[0], 'appearance': 'dark', 'style': {}},
-                  {'name': NAMES[1], 'appearance': 'light', 'style': {}}]}
+                  {'name': NAMES[0], 'appearance': 'dark', 'style': appearance_style},
+                  {'name': NAMES[1], 'appearance': 'light', 'style': appearance_style}]}
     return {_c['target'](home, '.config/zed/themes/project-largo.json'): _c['encode'](family),
-            path: merge(path.read_text(), theme, style(palette, ansi)).encode()}
+            path: merge(text, theme, appearance_style).encode()}

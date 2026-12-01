@@ -134,6 +134,24 @@ class QtSupport(unittest.TestCase):
             qt.desktop(raw.replace(b'Name=Example', b'Name=Example\nDBusActivatable=true'),
                        helper, 6, '/usr/bin/example')
 
+    def test_gnome_titlebars_use_x11_frames_without_overriding_explicit_backends(self):
+        for major in (5, 6):
+            env = {'XDG_CURRENT_DESKTOP': 'GNOME', 'DISPLAY': ':42', 'WAYLAND_DISPLAY': 'private-wayland'}
+            self.assertEqual(qt_launch.environment(env, major)['QT_QPA_PLATFORM'], 'xcb')
+            self.assertNotIn('QT_QPA_PLATFORM', env)
+            for backend in ('wayland', 'offscreen', 'xcb'):
+                selected = qt_launch.environment(dict(env, QT_QPA_PLATFORM=backend), major)
+                self.assertEqual(selected['QT_QPA_PLATFORM'], backend)
+            self.assertNotIn('QT_QPA_PLATFORM', qt_launch.environment({'XDG_CURRENT_DESKTOP': 'GNOME'}, major))
+            self.assertEqual(qt_launch.environment(dict(env, XDG_CURRENT_DESKTOP='niri'), major),
+                             dict(env, XDG_CURRENT_DESKTOP='niri'))
+
+    def test_explicit_qt_platform_launchers_are_not_rewritten(self):
+        for flag in ('-platform wayland', '--platform=wayland'):
+            raw = ('[Desktop Entry]\nType=Application\nName=Custom\nExec=/usr/bin/example ' + flag + '\n').encode()
+            with self.assertRaisesRegex(ValueError, 'platform'):
+                qt.desktop(raw, self.home / 'qt_launch.py', 6, '/usr/bin/example')
+
     def test_ini_restore_preserves_same_section_unrelated_edits(self):
         before = b'[Appearance]\nstyle=Old\n'
         after = qt.edit(before.decode(), 'Appearance', {'style': 'Fusion', 'custom_palette': 'true'}).encode()

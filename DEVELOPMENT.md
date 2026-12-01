@@ -45,6 +45,22 @@ See [CONSOLIDATION.md](CONSOLIDATION.md) for coverage boundaries and remaining w
 
 ### Native RPM proof
 
+The public RPM reference acceptance command is `python3 -B tools/check-release.py`.
+It verifies pinned downloaded artifacts and runs isolated lifecycle and clean
+Fedora checks against installed release code. See [release validation](RELEASE_VALIDATION.md)
+for evidence locations, scope and the separate interactive GNOME acceptance matrix.
+
+Candidate desktop regressions can additionally use
+`tools/check-rpm-container.py OLD NEW --desktop-fixes --log PATH`.
+It checks fresh GSettings cursor enrollment and decoded system Xcursor pixels,
+42 native Qt5/Qt6 combinations against installed candidate code, and real QDirStat
+under a private headless GNOME 50 compositor with stock GTK4. Optional
+`--zed-runtime /path/to/zed.app` mounts only that native runtime read-only and
+checks native Zed enrollment without preferences, restart notices and actual
+dark/light palette loading after reopening. Generated screenshots are saved beside the log. The private bus,
+system logind and synthetic test keyring are all container-owned; no host session,
+keyring, profile or display is mounted. This is not a physical VM/login test.
+
 The startup hotfix uses metadata `user_asset_layout=system-v1`: immutable assets
 stay in package-owned directories and account plans are constrained below 200
 files. `tests/test_startup_hotfix.py` guards that budget, checks progress semantics

@@ -2,19 +2,31 @@
 
 ## Native package status
 
-Beta 1 Hotfix 1 provides an unsigned Fedora RPM with automatic dependencies, guarded
+Beta 1 Hotfix 2 provides an unsigned Fedora RPM with automatic dependencies, guarded
 first-account preparation and Largo's **Updates** screen. Download the `.noarch.rpm`
-from [the hotfix release](https://github.com/buffakee/project-largo/releases/tag/v0.2.0-beta.1.1),
+from [the hotfix release](https://github.com/buffakee/project-largo/releases/tag/v0.2.0-beta.1.2),
 verify `SHA256SUMS`, then install with Fedora's package manager:
 
 ```bash
-sudo dnf install "$HOME/Downloads/project-largo-0.2.0.beta.1.1-1.fc44.noarch.rpm"
+sudo dnf install "$HOME/Downloads/project-largo-0.2.0.beta.1.2-1.fc44.noarch.rpm"
 ```
 
 Open Largo, complete setup and enable User Themes in your GNOME session before
 applying a custom Shell theme. A fresh login may be needed for extension discovery.
 There is no public DNF update repository yet; later beta RPMs can be downloaded
 and installed with DNF. See [BETA_NOTES.md](BETA_NOTES.md) for limitations.
+
+This same command upgrades an existing RPM installation; no uninstall is needed.
+Close Largo first, install the RPM, then reopen it to prepare your account. Run
+**Set up / Refresh integrations** and fully reopen Zed and Qt applications.
+Hotfix 2 declares the missing process-tools and Xwayland dependencies, corrects
+fresh-account Bibata enrollment and native Zed default-settings enrollment, and
+routes supported GNOME Qt launchers through GTK-framed Xwayland windows. Fresh
+accounts select the bundled Bibata cursor without changing cursor size. Upgrades
+repair the older RPM's skipped selection only while the original default cursor
+remains unchanged; later personal choices survive. An already-running stock GTK4
+frame helper can retain old colours until a fresh GNOME session. See
+[Hotfix 2 notes](HOTFIX2_NOTES.md) and [release validation](RELEASE_VALIDATION.md).
 
 The steps below are the source/manual installation path. Use the beta source kit
 for current features; the older Alpha archive is historical.
@@ -51,7 +63,7 @@ and in [requirements-fedora.txt](requirements-fedora.txt):
 ```bash
 sudo dnf install python3 python3-gobject gtk3 gtk4 libadwaita \
   gnome-shell gnome-extensions-app glib2-devel adw-gtk3-theme git zip noctalia \
-  qt5ct qt6ct qt5-qtwayland qt6-qtwayland
+  qt5ct qt6ct qt5-qtwayland qt6-qtwayland procps-ng xorg-x11-server-Xwayland
 ```
 
 The required Noctalia is the **native `noctalia-dev/noctalia` renderer** providing

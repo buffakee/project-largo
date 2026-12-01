@@ -1,5 +1,16 @@
 # Fedora RPM build and publication
 
+## Beta 1 Hotfix 2
+
+Version `0.2.0-beta.1.2` is the desktop regression hotfix: Bibata enrollment and
+eligible old-account repair, native Zed initialization/reopen readiness, GTK-framed
+GNOME Qt launchers, and explicit process-tools/Xwayland dependencies. See
+[HOTFIX2_NOTES.md](HOTFIX2_NOTES.md). Build its unsigned GitHub-beta RPM/SRPM from
+the reviewed release commit with `python3 tools/build-rpm.py --github-beta --release 1`.
+Publish it as prerelease `v0.2.0-beta.1.2` with the matching source kit and combined
+SHA256SUMS. Original Beta 1 and Hotfix 1 tags/assets remain unchanged. This is not
+a Beta 2 release, signing setup, COPR repository or unrestricted artwork license.
+
 ## Startup hotfix on main
 
 Version `0.2.0-beta.1.1` is Beta 1 Hotfix 1, with the shared-asset/progress
@@ -68,6 +79,11 @@ The source version `0.2.0-dev` maps to RPM version `0.2.0~dev`. Increment RPM
 Release for packaging changes; bump the application version for releases.
 
 ## Validate
+
+For regression acceptance of the currently published RPMs, run
+`python3 -B tools/check-release.py`; see [released RPM reference validation](RELEASE_VALIDATION.md).
+The candidate-build checks below remain necessary for a new release and do not
+replace testing the actual downloaded attachments.
 
 ```bash
 LARGO_NATIVE_PARITY=1 LARGO_NATIVE_CORE_CHECK=1 python3 -B -m unittest discover -s tests

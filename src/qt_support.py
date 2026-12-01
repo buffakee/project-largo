@@ -141,9 +141,9 @@ def desktop(raw, helper, major, executable):
     names = ['Desktop Entry'] + ['Desktop Action ' + action for action in entry.get('Actions', '').split(';') if action]
     for section in names:
         args = original_args(sections[section]['Exec'], helper, major)
-        if any(arg in ('-platformtheme', '--platformtheme', '-style', '--style') or
-               arg.startswith(('-platformtheme=', '--platformtheme=', '-style=', '--style=')) for arg in args[1:]):
-            raise ValueError('Qt launcher explicitly selects its own theme/style')
+        if any(arg in ('-platformtheme', '--platformtheme', '-style', '--style', '-platform', '--platform') or
+               arg.startswith(('-platformtheme=', '--platformtheme=', '-style=', '--style=', '-platform=', '--platform=')) for arg in args[1:]):
+            raise ValueError('Qt launcher explicitly selects its own theme/style/platform')
         if Path(shutil.which(args[0]) or args[0]).resolve() != Path(executable).resolve():
             raise ValueError('Qt desktop action uses a different executable')
         value = ' '.join(quote(a) for a in ['/usr/bin/python3', str(helper), '--major', str(major), '--'] + args)

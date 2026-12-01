@@ -21,13 +21,13 @@ Packaged with **19 custom palettes** (including light Bubblegum), stock **GNOME 
 
 [![GNOME Activities overview with the Largo palette, matching wallpaper and cream-colored YAMIS icons](assets/screenshots/largo-gnome-overview.png)](assets/screenshots/largo-gnome-overview.png)
 
-**Version:** `0.2.0-beta.1.1` — **Beta 1, Hotfix 1** · **Target:** Fedora 44 / GNOME Shell 50
+**Version:** `0.2.0-beta.1.2` — **Beta 1, Hotfix 2** · **Target:** Fedora 44 / GNOME Shell 50
 
-**[Download Beta 1 — Hotfix 1](https://github.com/buffakee/project-largo/releases/tag/v0.2.0-beta.1.1)**
-to fix slow first-account setup on persistent/virtual disks. It moves immutable
-assets into the RPM, reduces the tested fresh account plan to 85 files, displays
-progress and recovers interrupted Beta 1 setup. See [HOTFIX_NOTES.md](HOTFIX_NOTES.md).
-The original Beta 1 assets remain available but do not contain this fix.
+**[Download Beta 1 — Hotfix 2](https://github.com/buffakee/project-largo/releases/tag/v0.2.0-beta.1.2)**
+for corrected Bibata cursor enrollment, native Zed setup and GNOME Qt title bars.
+It includes Hotfix 1's fast shared-asset setup and interrupted Beta 1 recovery.
+See [HOTFIX2_NOTES.md](HOTFIX2_NOTES.md) for upgrading and reopening requirements.
+Original Beta 1 and Hotfix 1 assets remain available unchanged.
 
 Beta 1 consolidates the earlier Alpha installer and newer local desktop features
 into one application. See [CONSOLIDATION.md](CONSOLIDATION.md) for implementation
@@ -35,13 +35,13 @@ scope; this beta does not claim complete coverage of every application.
 
 ## Start here
 
-**[Download the hotfix](https://github.com/buffakee/project-largo/releases/tag/v0.2.0-beta.1.1)**
+**[Download the hotfix](https://github.com/buffakee/project-largo/releases/tag/v0.2.0-beta.1.2)**
 for the unified Fedora/GNOME app. The release includes an unsigned RPM and source
-archives with checksums. Read [HOTFIX_NOTES.md](HOTFIX_NOTES.md) before installation.
+archives with checksums. Read [HOTFIX2_NOTES.md](HOTFIX2_NOTES.md) before installation.
 There is no public update repository yet. See [release workflow](PUBLISHING.md).
 The Alpha links below are retained as historical source, not the current package.
 
-1. **[Download Beta 1 — Hotfix 1](https://github.com/buffakee/project-largo/releases/tag/v0.2.0-beta.1.1)**
+1. **[Download Beta 1 — Hotfix 2](https://github.com/buffakee/project-largo/releases/tag/v0.2.0-beta.1.2)**
    — choose the Fedora `.noarch.rpm`, or use the source kit; verify `SHA256SUMS`.
 2. **[Follow the first-install guide](GETTING_STARTED.md)**
    — prerequisites, installation, first palette and application setup.
@@ -91,7 +91,7 @@ complete standard dependency command remains:
 ```bash
 sudo dnf install python3 python3-gobject gtk3 gtk4 libadwaita \
   gnome-shell gnome-extensions-app glib2-devel adw-gtk3-theme git zip noctalia \
-  qt5ct qt6ct qt5-qtwayland qt6-qtwayland
+  qt5ct qt6ct qt5-qtwayland qt6-qtwayland procps-ng xorg-x11-server-Xwayland
 ```
 
 The same package set is recorded in [requirements-fedora.txt](requirements-fedora.txt).
@@ -141,13 +141,13 @@ The gallery shows the configured original desktop; see [Maintained integration s
 
 ## Maintained integration setup
 
-| Application | Alpha setup scope |
+| Application | Setup scope |
 | --- | --- |
 | LibreOffice | Native and Flatpak profiles; executable discovery, color extension verification, scheme selection and supported GTK3 desktop launch routes. |
 | Zen | Registered native/Flatpak profiles; stylesheet loading/imports and native workspace gradient references. |
 | Obsidian | Registered native/Flatpak vaults; enables the palette snippet using only `.obsidian` configuration/snippets. Personal notes are never read or changed. |
 | Zotero | Native UI styles and the existing local PDF bridge. Zotero Flatpak is outside maintained scope. |
-| Zed | Native watched theme/settings files; preserves unrelated JSONC settings and overrides. |
+| Zed | Native theme/settings files; preserves unrelated JSONC settings and overrides. Reopen after palette changes; a fresh process verifies readiness. |
 | Ptyxis | Native palette assets and registered profiles' GSettings selections. |
 | GNOME Text Editor | Native GtkSourceView schemes and the editor's style-scheme selection. |
 | Native Qt5 / Qt6 Widgets | Qt platform-plugin detection, Fusion palettes and GNOME-scoped launcher enrollment; reopen apps after changing palette. Flatpak/QML/custom styling has separate limitations. |
@@ -176,7 +176,7 @@ or installed**. Stock GTK clients can still need reopening; see
 - Fedora RPM and user-local source installation are offered. Flatpak/AppImage
   distribution, other distributions and non-default XDG layouts remain unverified.
 
-The combined consolidation suite passed **197 tests with no skips**
+The combined consolidation suite passed **208 tests with no skips**
 and **38 native GDM stylesheet checks**. Original Alpha verification is retained
 separately in [Alpha notes](ALPHA_NOTES.md). These results do not establish real
 Flatpak enrollment, physical clean-GNOME application visuals or actual GDM login
@@ -212,7 +212,7 @@ cursor/icon choices and wallpaper memory.
 - [Consolidation scope and parity matrix](CONSOLIDATION.md)
 - [Changelog](CHANGELOG.md)
 - [Alpha packaging/publishing](PUBLISHING.md)
-- [Report an Alpha issue](https://github.com/buffakee/project-largo-alpha/issues/new)
+- [Report an issue](https://github.com/buffakee/project-largo/issues/new)
 
 The Alpha base starts from the first-run build of
 [Project Largo](https://github.com/buffakee/project-largo).

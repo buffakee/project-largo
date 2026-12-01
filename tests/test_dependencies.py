@@ -27,6 +27,7 @@ class Dependencies(unittest.TestCase):
 
     def test_standard_package_manifest_matches_reviewed_set(self):
         self.assertEqual(tuple((ROOT / 'requirements-fedora.txt').read_text().split()), deps.PACKAGES)
+        self.assertIn('procps-ng', deps.PACKAGES, 'Vanilla and native refresh hooks require /usr/bin/pkill')
 
     def test_rpm_inventory_detects_missing_with_fixed_locale(self):
         missing = ('qt5ct', 'qt6ct')

@@ -22,8 +22,8 @@ DIRECTORIES = ('src', 'assets/noctalia', 'assets/community', 'assets/appearance'
                'bin', 'desktop', 'packaging', 'LICENSES', 'extras')
 FILES = ('install.py', 'package_entry.py', 'VERSION', 'LICENSE', 'README.md',
          'GETTING_STARTED.md', 'INTEGRATIONS.md', 'RECOVERY.md', 'THIRD_PARTY.md',
-         'PUBLISHING.md', 'DEVELOPMENT.md', 'CONSOLIDATION.md', 'REFERENCE.md',
-         'CHANGELOG.md', 'BETA_NOTES.md', 'HOTFIX_NOTES.md', 'requirements-fedora.txt', 'SOURCE_ORIGINS.json', 'UPSTREAM_SNAPSHOT.json')
+         'PUBLISHING.md', 'DEVELOPMENT.md', 'RELEASE_VALIDATION.md', 'CONSOLIDATION.md', 'REFERENCE.md',
+         'CHANGELOG.md', 'BETA_NOTES.md', 'HOTFIX_NOTES.md', 'HOTFIX2_NOTES.md', 'requirements-fedora.txt', 'SOURCE_ORIGINS.json', 'UPSTREAM_SNAPSHOT.json')
 BLOCKERS = ('Unrestricted/COPR distribution requires review of the separately licensed Valve artwork and remaining collection attribution.',
             'Community-template contribution licensing is recorded separately in THIRD_PARTY.md.')
 
@@ -62,7 +62,7 @@ def prepare(release, destination, root=ROOT, github_beta=False):
     metadata['source_commit'] = commit.stdout.strip() if commit.returncode == 0 else None
     content['package.json'] = (json.dumps(metadata, indent=2) + '\n').encode()
     packages = content['requirements-fedora.txt'].decode().split()
-    if any(not re.fullmatch(r'[a-z0-9][a-z0-9+_.-]*', package) for package in packages):
+    if any(not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9+_.-]*', package) for package in packages):
         raise ValueError('Invalid RPM dependency name')
     requires = '\n'.join('Requires:       ' + package for package in packages)
     spec = content['packaging/project-largo.spec.in'].decode().replace('@RPM_VERSION@', version).replace(

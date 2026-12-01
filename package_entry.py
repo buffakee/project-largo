@@ -36,12 +36,23 @@ def prepare(root=ROOT):
     spec = importlib.util.spec_from_file_location('largo_package_installer', root / 'install.py')
     installer = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(installer)
+    home = Path.home()
+    deployment = home / '.local/state/oma-theme/project-largo-install'
+    provenance = deployment / 'provenance.json'
+    previous = json.loads(provenance.read_text()) if provenance.is_file() else {}
+    # Fresh accounts need appearance.setup(), not the migration adoption record
+    # that deliberately suppresses initial cursor/icon selection. An interrupted
+    # first install's partial engine is not an existing source installation.
+    migrate = provenance.is_file() or ((home / '.config/oma-theme/engine.py').is_file()
+                                      and not (deployment / 'transaction').exists())
     # The packaged application runs directly from the system payload. Its
     # per-user source copies are legacy/helper compatibility deployments only.
     # One package build controls both; user edits block rather than being lost.
     def progress(event):
         print('LARGO_PREPARE ' + json.dumps(event), flush=True)
-    installer.install(migrate_local=True, only_changed=True, progress=progress)
+    installer.install(migrate_local=migrate, only_changed=True, progress=progress)
+    if previous.get('package'):
+        installer.appearance.repair_package_cursor(home, installer.write)
 
 
 def graphical_preparation(root=ROOT):

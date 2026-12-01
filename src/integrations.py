@@ -410,6 +410,10 @@ def execute(context, action='status', app=None, dry_run=False, artifacts=None, p
                     tx.finish()
                     previous = registry.get(target['key'], {})
                     changed = bool(tx.records or tx.trees or tx.settings)
+                    if changed:
+                        # A process observed after the previous publication is
+                        # not fresh with respect to the writes we just performed.
+                        restarted = False
                     registry[target['key']] = dict(previous, app=adapter.name, target=target, palette=palette,
                         changed_at=time.time() if changed else previous.get('changed_at', 0),
                         pending_restart=adapter.restart_required and (changed or previous.get('pending_restart', False)),

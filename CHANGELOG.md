@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.2.0-beta.1.2 — Beta 1 Hotfix 2 — 2026-12-01
+
+- Run initial Bibata enrollment for a genuinely fresh RPM account instead of
+  adopting its unconfigured cursor as an existing installation. Preserve size
+  and later personal choices; repair eligible unchanged-default old RPM accounts
+  without altering their installer-owned appearance baseline.
+- Enroll native Zed when its default settings have not produced `settings.json`.
+  Journal the newly created file, preserve JSONC edits and selectively restore it.
+  Keep settings creation out of renderer staging, publish self-contained native
+  theme definitions, and report Restart required instead of assuming repeated
+  file-watch updates are visible. Verify readiness after a fresh process.
+- Route supported GNOME Qt launchers through Xwayland/GTK4 Mutter title bars when
+  an X display is available; preserve explicit backend choices and other desktops.
+  Stock GTK4 frame-helper CSS caching remains documented separately.
+- Declare `procps-ng` and Xwayland runtime requirements. Add actual cursor lookup,
+  Qt palette and private GNOME/QDirStat/native Zed rendering checks to the
+  released-RPM reference workflow. Earlier release attachments are unchanged.
+
 ## 0.2.0-beta.1.1 — Beta 1 Hotfix 1 — 2026-12-01
 
 - Keep immutable wallpapers in the system RPM payload and install icon/cursor

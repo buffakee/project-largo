@@ -84,7 +84,7 @@ class ApplicationPlannerTests(unittest.TestCase):
         path.write_text(text)
         return path
 
-    def test_absent_apps_and_uninitialized_profiles_are_skips(self):
+    def test_absent_apps_skip_and_zed_default_settings_can_be_planned(self):
         self.initialize('.config/zed/settings.json', 'not valid JSON')
         self.initialize('.var/app/ai.storyteller.wordcraft/config/wordcraft/project-largo.json')
         for name in ('zed', 'wordcraft', 'opencode-desktop'):
@@ -92,7 +92,11 @@ class ApplicationPlannerTests(unittest.TestCase):
             kwargs = {} if name == 'zed' else {'supported': True}
             self.assertEqual(adapter['plan'](self.home, self.p, **kwargs), {})
         (self.home / '.config/zed/settings.json').unlink()
-        self.assertEqual(self.app('zed')['plan'](self.home, self.p, self.ansi), {})
+        self.assertEqual(self.app('zed')['plan'](self.home, self.p, self.ansi), {},
+                         'Synthetic renderer homes must never manufacture personal settings')
+        planned = self.app('zed')['plan'](self.home, self.p, self.ansi, initialize=True)
+        self.assertIn(self.home / '.config/zed/settings.json', planned)
+        self.assertFalse((self.home / '.config/zed/settings.json').exists())
 
     def test_runtime_capability_required_even_when_installed(self):
         for name in ('wordcraft', 'opencode-desktop'):
@@ -171,6 +175,17 @@ class ApplicationPlannerTests(unittest.TestCase):
                 adapter['plan'](self.home, self.p, self.ansi)
             self.assertEqual(path.read_text(), text)
         self.assertFalse((path.parent / 'themes').exists())
+
+    def test_zed_family_is_self_contained_and_changes_with_the_palette(self):
+        adapter = self.app('zed')
+        self.initialize('.config/zed/settings.json')
+        family = self.home / '.config/zed/themes/project-largo.json'
+        first = adapter['plan'](self.home, self.p, self.ansi)
+        for theme in json.loads(first[family])['themes']:
+            self.assertEqual(theme['style']['background'], self.p['background'])
+            self.assertEqual(theme['style']['terminal.ansi.red'], self.ansi['normal_red'])
+        second = adapter['plan'](self.home, dict(self.p, background='#222233'), self.ansi)
+        self.assertNotEqual(first[family], second[family], 'Native theme registry must observe a changed theme file')
 
     def test_symlinked_profiles_rejected(self):
         adapter = self.app('zed')
@@ -346,7 +361,30 @@ class MaintainedApplicationFlowTests(unittest.TestCase):
         for name in ('zed', 'ptyxis', 'text-editor'):
             report = self.execute(name)
             self.assertFalse(report['failed'], report)
-            self.assertEqual(report['results'][0]['state'], 'Ready', report)
+            self.assertEqual(report['results'][0]['state'], 'Restart required' if name == 'zed' else 'Ready', report)
+
+    def test_zed_without_preferences_enrolls_and_restores_without_profile_fabrication(self):
+        self.zed.unlink()
+        self.zed.parent.rmdir()
+        for action, dry in (('status', False), ('setup', True)):
+            report = self.execute('zed', action, dry_run=dry)
+            self.assertEqual(report['results'][0]['state'], 'Setup needed')
+            self.assertFalse(self.zed.exists())
+        report = self.execute('zed')
+        self.assertEqual(report['results'][0]['state'], 'Restart required', report)
+        operation = report['results'][0]['operation']
+        self.assertEqual(load('zed')['parse'](self.zed.read_text())['theme']['mode'], 'dark')
+        self.i.restore(self.c, operation)
+        self.assertFalse(self.zed.exists())
+        self.assertEqual(self.c.registry(), {})
+
+    def test_zed_new_preferences_restore_keeps_later_user_settings(self):
+        self.zed.unlink()
+        report = self.execute('zed')
+        module = load('zed')
+        self.zed.write_text(module['member'](self.zed.read_text(), 'buffer_font_size', 18))
+        self.i.restore(self.c, report['results'][0]['operation'])
+        self.assertEqual(module['parse'](self.zed.read_text()), {'buffer_font_size': 18})
 
     def refresh(self, palette, mode='dark'):
         self.artifacts = self.payload(mode)
@@ -398,9 +436,9 @@ class MaintainedApplicationFlowTests(unittest.TestCase):
         self.assertFalse(self.c.state.exists())
         self.assertIsNone(self.editor.value)
 
-    def test_running_zed_live_custom_vanilla_and_recovery(self):
+    def test_running_zed_stages_custom_vanilla_with_restart_notice_and_recovery(self):
         self.c.processes = lambda names: ['123:456'] if 'zed' in names else []
-        self.assertEqual(self.execute('zed')['results'][0]['state'], 'Ready')
+        self.assertEqual(self.execute('zed')['results'][0]['state'], 'Restart required')
         for palette, mode, expected in (('oma Bubblegum', 'light', 'light'),
                                          ('Vanilla Gnome', 'dark', 'One Light'),
                                          ('Vanilla Gnome Dark', 'dark', 'One Dark'),
@@ -408,7 +446,7 @@ class MaintainedApplicationFlowTests(unittest.TestCase):
             with self.subTest(palette=palette):
                 report = self.refresh(palette, mode)
                 self.assertTrue(report)
-                self.assertTrue(all(r['ok'] and r['state'] == 'Ready' for r in report.values()), report)
+                self.assertTrue(all(r['ok'] and r['state'] == 'Restart required' for r in report.values()), report)
                 text = self.zed.read_text()
                 data = load('zed')['parse'](text)
                 actual = data['theme']['mode'] if isinstance(data['theme'], dict) else data['theme']
@@ -434,8 +472,20 @@ class MaintainedApplicationFlowTests(unittest.TestCase):
         self.assertIn('changed since planning', report['results'][0]['detail'])
         self.assertEqual(self.zed.read_text(), self.original.replace('14', '22'))
         self.assertFalse((self.zed.parent / 'themes/project-largo.json').exists())
-        self.assertEqual(self.execute('zed')['results'][0]['state'], 'Ready')
+        self.assertEqual(self.execute('zed')['results'][0]['state'], 'Restart required')
         self.assertEqual(load('zed')['parse'](self.zed.read_text())['font_size'], 22)
+
+    def test_zed_ready_requires_fresh_process_and_owned_signature(self):
+        self.assertEqual(self.execute('zed')['results'][0]['state'], 'Restart required')
+        with patch.object(self.c, 'started_after', return_value=False):
+            self.assertEqual(self.execute('zed', 'status')['results'][0]['state'], 'Restart required')
+        with patch.object(self.c, 'started_after', return_value=True):
+            self.assertEqual(self.execute('zed', 'status')['results'][0]['state'], 'Ready')
+            self.zed.write_text(self.zed.read_text().replace('"font_size":14', '"font_size":19'))
+            self.assertEqual(self.execute('zed', 'status')['results'][0]['state'], 'Ready')
+            self.artifacts = self.payload('light')
+            self.assertEqual(self.execute('zed', 'apply')['results'][0]['state'], 'Restart required',
+                             'Freshness for an old publication must not certify new writes to the same preset')
 
     def second_terminal(self):
         second = type(self.terminal)('personal')
@@ -489,7 +539,7 @@ class MaintainedApplicationFlowTests(unittest.TestCase):
         with patch.object(self.apps, 'adapters', return_value=selected):
             report = self.i.execute(self.c, 'setup', artifacts=self.artifacts, palette='oma Largo')
         states = {r['app']: r['state'] for r in report['results']}
-        self.assertEqual(states, {'text-editor': 'Failed', 'zed': 'Ready', 'ptyxis': 'Ready'})
+        self.assertEqual(states, {'text-editor': 'Failed', 'zed': 'Restart required', 'ptyxis': 'Ready'})
         self.assertFalse((self.home / '.local/share/gtksourceview-5/styles/project-largo.xml').exists())
         self.assertIsNone(self.editor.value)
 

@@ -14,3 +14,5 @@ qt5ct
 qt6ct
 qt5-qtwayland
 qt6-qtwayland
+procps-ng
+xorg-x11-server-Xwayland

@@ -866,7 +866,7 @@ class GDM(Adapter):
 def restore_zed(context, before, after, current):
     from integrations import merge_restore
     module = context.app_module('zed')
-    a, b, c = [module['parse'](v.decode()) for v in (before, after, current)]
+    a, b, c = [module['parse']((v or b'{}').decode()) for v in (before, after, current)]
     had_overrides = 'theme_overrides' in a
     # Creating the override container does not claim later unrelated themes.
     for value in (a, b, c):
@@ -878,14 +878,18 @@ def restore_zed(context, before, after, current):
 
 
 class Zed(Adapter):
-    name, names, restart_required = 'zed', ('zed', 'zeditor', 'zed-editor'), False
-    # These are Zed's watched appearance files, not session/workspace storage.
+    name, names, restart_required = 'zed', ('zed', 'zeditor', 'zed-editor'), True
+    # Safe to stage appearance while running, but not a promise of live pixels:
+    # Zed 1.25.3 can lose native watches after atomic settings replacement.
     live_settings = True
 
     def discover(self):
         installed = self.c.native('zed') or self.c.native('zeditor')
         path = self.c.home / '.config/zed/settings.json'
-        return [self.target('native', path.parent if path.is_file() else None, absent=not installed)]
+        # Zed uses default preferences without creating settings.json. Explicit
+        # enrollment can create that one settings file; it is not a browser or
+        # document profile that needs manufacturing/opening beforehand.
+        return [self.target('native', path.parent, absent=not installed)]
 
     def check_paths(self, target):
         self.c.app_module('common')['target'](self.c.home, '.config/zed/settings.json')
@@ -894,6 +898,18 @@ class Zed(Adapter):
     def guard(self, target):
         super().guard(target)
         self.check_paths(target)
+
+    def restart_signature(self, target):
+        self.check_paths(target)
+        settings = read(self.c.home / '.config/zed/settings.json')
+        if settings is None:
+            return None
+        module = self.c.app_module('zed')
+        data = module['parse'](settings.decode())
+        owned = dict(theme=data.get('theme'), overrides={name: data.get('theme_overrides', {}).get(name)
+                                                       for name in module['NAMES']},
+                     family=digest(read(self.c.home / '.config/zed/themes/project-largo.json')))
+        return digest(json_bytes(owned))
 
     def enroll(self, target, tx, artifacts, palette):
         self.guard(target)
@@ -915,7 +931,7 @@ class Zed(Adapter):
         vanilla = palette in VANILLA
         data = {} if vanilla else json.loads(artifact(self.c, artifacts, 'application-data'))
         outputs = module['plan'](self.c.home, data.get('palette'), data.get('terminal'),
-                                 vanilla, palette == VANILLA[1], mode=data.get('mode'))
+                                 vanilla, palette == VANILLA[1], mode=data.get('mode'), initialize=True)
         return [(p, value, 'zed-jsonc' if p.name == 'settings.json' else 'file') for p, value in outputs.items()]
 
 

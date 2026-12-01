@@ -161,12 +161,21 @@ preferences, attachments or document content. Vanilla disables its override.
 These three adapters participate in ordinary setup/repair and palette updates.
 They discover native applications; this does not enroll their Flatpak variants.
 
-- **Zed** requires an initialized `~/.config/zed/settings.json`. It publishes
-  `themes/project-largo.json` alongside settings changes, using native watched
-  theme/terminal overrides. JSONC comments and unrelated settings/overrides are
+- **Zed** detects the native executable and uses `~/.config/zed/settings.json`.
+  Zed can run with defaults without creating that file: explicit setup now creates
+  a journaled preferences file when absent, rather than repeatedly asking the user
+  to open Zed once. Status and dry-run do not create it. It publishes
+  `themes/project-largo.json` alongside settings changes, using native
+  theme/terminal definitions and overrides. JSONC comments and unrelated settings/overrides are
   preserved; restoration merges owned members and refuses conflicting edits.
   Planning checks for concurrent changes before publishing. Vanilla selects
-  native One Light/Dark appearance.
+  native One Light/Dark appearance. Restoration removes a newly created file if
+  unchanged, or retains unrelated later settings through the semantic merge.
+  Settings can be staged while Zed runs, but **Restart required** is reported
+  after a change: native Zed 1.25.3 was observed losing watches after atomic file
+  replacement. Fully quit/reopen to load the current palette. A process observed
+  after publication plus matching owned-file signatures establishes readiness;
+  this does not claim reliable live rendering on arbitrary Zed builds.
 - **Ptyxis** uses registered profile UUIDs and each profile's `palette` GSettings
   key. It publishes `project-largo-a/b.palette` under the native palette directory
   and changes slots when needed to refresh loaded colors, including profiles
@@ -205,9 +214,23 @@ updates the shared configuration; **fully close and reopen Qt applications** to
 ensure it is loaded.
 
 The launcher sets the matching `QT_QPA_PLATFORMTHEME` and Fusion override only
-for that child under GNOME. It does not change global, D-Bus, systemd or shell
+for that child under GNOME. When `DISPLAY` is available and no explicit
+`QT_QPA_PLATFORM` is set, it selects `xcb`: GNOME Wayland then uses Xwayland and
+Mutter's native GTK4 frame helper instead of QtWayland's separately styled client
+title bar. This makes QDirStat's title bar consume the same GTK colours and native
+window-decoration treatment. Fedora's `xorg-x11-server-Xwayland` is part of the
+standard requirements. Explicit backend choices and headless/offscreen tests are
+preserved; without X11 availability, a Wayland client's decoration may remain
+independent of GTK. Launchers with explicit platform flags are not rewritten.
+
+On stock GTK4, an already-running Mutter frame helper can cache its startup CSS;
+a fresh GNOME session loads the current colours. Largo does not terminate that
+shared process. The separately patched GTK4 live-CSS runtime can refresh it in
+session. This is distinct from reopening Qt apps to load their content palette.
+
+The launcher does not change global, D-Bus, systemd or shell
 environments and leaves other desktops' inherited environments untouched. No
-logout/login is needed for enrolled launcher activation. For terminal launches:
+logout/login is needed for the new launcher route itself. For terminal launches:
 
 ```bash
 project-largo qt-run --major 5 -- APPLICATION ARGUMENTS
@@ -313,7 +336,7 @@ entry in `advanced_palette_capabilities`.
 | Surface | Update boundary |
 | --- | --- |
 | GNOME Shell | Native theme selection after publication; physical appearance still needs verification. |
-| Zed | Watched native appearance files; no blanket restart requirement. |
+| Zed | Palette/settings are staged safely; fully quit/reopen after changes. A fresh process plus matching owned appearance signatures verifies readiness. |
 | Ptyxis | Palette slot selection through GSettings refreshes terminal colors. |
 | Text Editor | Live GSettings selection; a running editor may cache rewritten same-ID GtkSourceView schemes, so reopen if colors remain stale. |
 | GTK3 / stock GTK4 interface CSS | Clients can retain startup-loaded CSS; reopen affected apps. |

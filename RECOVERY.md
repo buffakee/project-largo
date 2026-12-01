@@ -19,6 +19,22 @@ conflicting edit to an owned key blocks restoration for review. Restore launcher
 operations before uninstalling Largo so they do not point at a removed helper.
 Vanilla uses neutral light/dark Fusion palettes through the same adapters; it is
 not a full undo of enrollment. No global session environment needs undoing.
+The GNOME Xwayland frame route is implemented by the same installed Qt helper;
+restoring launcher operations removes that route too. Explicit platform backends
+remain respected. Stock GTK4's shared Mutter frame helper can retain old colours
+until a fresh GNOME session; Largo does not kill it to force a CSS refresh.
+
+## RPM cursor enrollment correction
+
+Fresh package preparation now runs one-time Bibata enrollment instead of adopting
+an unconfigured default as a migrated installation. On upgrades from the older
+RPM, an installer-owned adoption baseline and unchanged Adwaita selections are
+required before automatic correction. Deliberately changed GSettings or GTK cursor
+choices are retained; cursor size is never reset. A private
+`~/.local/state/oma-theme/package-cursor-repair.json` records repair completion.
+The original appearance baseline is kept byte-identical for ownership checks and
+selective removal. A pending repair can retry without replacing a later personal
+cursor selection.
 
 Largo keeps appearance snapshots and integration journals. A previous-palette
 switch, restoring an integration operation and uninstalling source files are
