@@ -46,7 +46,7 @@ def prepare(release, destination, root=ROOT, github_beta=False):
         raise ValueError('RPM release must be a positive integer')
     content = sources(root)
     display = content['VERSION'].decode().strip()
-    if github_beta and not re.fullmatch(r'\d+\.\d+\.\d+-beta\.\d+', display):
+    if github_beta and not re.fullmatch(r'\d+\.\d+\.\d+-beta\.\d+(?:\.\d+)*', display):
         raise ValueError('GitHub beta builds require a beta VERSION')
     version = display.replace('-', '~')
     if not re.fullmatch(r'[0-9][A-Za-z0-9.~+]*', version):

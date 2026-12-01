@@ -26,7 +26,7 @@ def main():
     if git('status', '--porcelain=v1', '-z'):
         raise SystemExit('Commit/review the candidate first; source kits require a clean Git tree.')
     version = (ROOT / 'VERSION').read_text().strip()
-    match = re.fullmatch(r'\d+\.\d+\.\d+-(alpha|beta)\.\d+', version)
+    match = re.fullmatch(r'\d+\.\d+\.\d+-(alpha|beta)\.\d+(?:\.\d+)*', version)
     if not match:
         raise SystemExit('VERSION must identify an Alpha or Beta prerelease')
     commit = git('rev-parse', 'HEAD').decode().strip()

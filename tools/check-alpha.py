@@ -36,7 +36,7 @@ def main():
             if len(roots) != 1:
                 raise ValueError('Source kit must have exactly one top-level directory')
             prefix = roots.pop()
-            if not re.fullmatch(r'project-largo-(alpha|beta)-\d+\.\d+\.\d+-(alpha|beta)\.\d+', prefix):
+            if not re.fullmatch(r'project-largo-(alpha|beta)-\d+\.\d+\.\d+-(alpha|beta)\.\d+(?:\.\d+)*', prefix):
                 raise ValueError('Unexpected source-kit version directory')
             for member in members:
                 target = directory / member.name

@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.2.0-beta.2 — startup hotfix candidate
+## 0.2.0-beta.1.1 — Beta 1 Hotfix 1 — 2026-12-01
 
 - Keep immutable wallpapers in the system RPM payload and install icon/cursor
   bases as uniquely named system themes. Native first-account planning no longer

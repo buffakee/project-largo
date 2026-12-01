@@ -21,13 +21,13 @@ Packaged with **19 custom palettes** (including light Bubblegum), stock **GNOME 
 
 [![GNOME Activities overview with the Largo palette, matching wallpaper and cream-colored YAMIS icons](assets/screenshots/largo-gnome-overview.png)](assets/screenshots/largo-gnome-overview.png)
 
-**Development version:** `0.2.0-beta.2` startup hotfix candidate · **Target:** Fedora 44 / GNOME Shell 50
+**Version:** `0.2.0-beta.1.1` — **Beta 1, Hotfix 1** · **Target:** Fedora 44 / GNOME Shell 50
 
-**Beta 1 has a known slow first-account setup issue on persistent/virtual disks.**
-The hotfix on `main` moves immutable assets into the RPM, bounds account setup to
-under 200 planned files, adds progress and batches interrupted-setup directory
-flushes. See [HOTFIX_NOTES.md](HOTFIX_NOTES.md). The existing Beta 1 release assets
-are unchanged; this repository fix is not automatically applied to that RPM.
+**[Download Beta 1 — Hotfix 1](https://github.com/buffakee/project-largo/releases/tag/v0.2.0-beta.1.1)**
+to fix slow first-account setup on persistent/virtual disks. It moves immutable
+assets into the RPM, reduces the tested fresh account plan to 85 files, displays
+progress and recovers interrupted Beta 1 setup. See [HOTFIX_NOTES.md](HOTFIX_NOTES.md).
+The original Beta 1 assets remain available but do not contain this fix.
 
 Beta 1 consolidates the earlier Alpha installer and newer local desktop features
 into one application. See [CONSOLIDATION.md](CONSOLIDATION.md) for implementation
@@ -35,13 +35,13 @@ scope; this beta does not claim complete coverage of every application.
 
 ## Start here
 
-**[Download Beta 1](https://github.com/buffakee/project-largo/releases/tag/v0.2.0-beta.1)**
+**[Download the hotfix](https://github.com/buffakee/project-largo/releases/tag/v0.2.0-beta.1.1)**
 for the unified Fedora/GNOME app. The release includes an unsigned RPM and source
-archives with checksums. Read [BETA_NOTES.md](BETA_NOTES.md) before installation.
+archives with checksums. Read [HOTFIX_NOTES.md](HOTFIX_NOTES.md) before installation.
 There is no public update repository yet. See [release workflow](PUBLISHING.md).
 The Alpha links below are retained as historical source, not the current package.
 
-1. **[Download Beta 1](https://github.com/buffakee/project-largo/releases/tag/v0.2.0-beta.1)**
+1. **[Download Beta 1 — Hotfix 1](https://github.com/buffakee/project-largo/releases/tag/v0.2.0-beta.1.1)**
    — choose the Fedora `.noarch.rpm`, or use the source kit; verify `SHA256SUMS`.
 2. **[Follow the first-install guide](GETTING_STARTED.md)**
    — prerequisites, installation, first palette and application setup.

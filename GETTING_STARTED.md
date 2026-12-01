@@ -2,13 +2,13 @@
 
 ## Native package status
 
-Beta 1 provides an unsigned Fedora RPM with automatic dependencies, guarded
+Beta 1 Hotfix 1 provides an unsigned Fedora RPM with automatic dependencies, guarded
 first-account preparation and Largo's **Updates** screen. Download the `.noarch.rpm`
-from [Beta 1](https://github.com/buffakee/project-largo/releases/tag/v0.2.0-beta.1),
+from [the hotfix release](https://github.com/buffakee/project-largo/releases/tag/v0.2.0-beta.1.1),
 verify `SHA256SUMS`, then install with Fedora's package manager:
 
 ```bash
-sudo dnf install ./project-largo-0.2.0.beta.1-2.fc44.noarch.rpm
+sudo dnf install "$HOME/Downloads/project-largo-0.2.0.beta.1.1-1.fc44.noarch.rpm"
 ```
 
 Open Largo, complete setup and enable User Themes in your GNOME session before

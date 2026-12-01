@@ -1,4 +1,21 @@
-# Startup hotfix candidate — 0.2.0-beta.2
+# Project Largo — Beta 1, Hotfix 1
+
+**Version:** `0.2.0-beta.1.1` · **Target:** Fedora 44 / GNOME Shell 50
+
+Download the **`.noarch.rpm`** from this release, then run inside the test machine:
+
+```bash
+sudo dnf upgrade "$HOME/Downloads/project-largo-0.2.0.beta.1.1-1.fc44.noarch.rpm"
+```
+
+For a fresh installation use `dnf install` instead of `dnf upgrade`. Run Largo as
+your normal user afterward. The package is **unsigned**; verify SHA256SUMS. GitHub
+asset filenames use dots, while the internal RPM version uses a tilde for correct
+prerelease ordering. No public DNF/COPR update repository is enabled by this beta.
+
+Project Largo is independent and is not affiliated with, endorsed by, sponsored
+by, or officially connected to Valve Corporation, Dota 2 or the Largo character.
+Valve artwork and trademarks retain their own rights and terms; see THIRD_PARTY.md.
 
 Beta 1 could spend minutes on first-account preparation on persistent/virtual
 storage. It expanded more than 6,000 static assets into the account and performed
@@ -44,17 +61,16 @@ disables filesystem barriers or weakens guest/host settings.
 - This fixes the preparation path; the earlier GNOME Software local-file-details
   issue is not claimed to be solved by these changes.
 
-The hotfix is development source on `main`. The existing `v0.2.0-beta.1` tag and
-release assets remain unchanged. Installing that same Beta 1 RPM again will not
-install this fix. A replacement package must be built from this source:
+This hotfix is a separate GitHub prerelease, `v0.2.0-beta.1.1`. The original
+`v0.2.0-beta.1` tag and assets remain unchanged. Installing that original Beta 1
+RPM again will not install this fix. The corresponding maintainer build is:
 
 ```bash
-python3 tools/build-rpm.py --release 1
+python3 tools/build-rpm.py --github-beta --release 1
 ```
 
-This produces the default unsigned local candidate for testing. Public prerelease
-publication remains a separate release action, with the existing artwork notices
-and GitHub-beta build mode. Do not overwrite the published Beta 1 artifacts.
+The release includes the unsigned RPM, source RPM, source kit and SHA256SUMS. It
+retains existing artwork notices and does not claim unrestricted/COPR eligibility.
 
 An old preparation process in kernel `D` state may not exit until its I/O wait
 completes. Do not run two account preparations concurrently or delete its journal.
