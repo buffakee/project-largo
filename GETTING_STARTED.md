@@ -7,25 +7,28 @@ extract the complete ZIP, double-click **Install Project Largo**, then click
 **Install/Update Project Largo** and authenticate when Fedora asks. After
 verification, click **Open Project Largo**. The installer includes the matching
 RPM; no terminal or separate RPM download is needed. See [INSTALLING.md](INSTALLING.md).
-Beta 2 includes this companion; previous release attachments are unchanged.
+Beta 2.5 includes this companion; previous release attachments are unchanged.
 
-Beta 2 provides an unsigned Fedora RPM with automatic dependencies, guarded
+Beta 2.5 provides an unsigned Fedora RPM with automatic dependencies, guarded
 first-account preparation and Largo's **Updates** screen. Download the `.noarch.rpm`
-from [the Beta 2 release](https://github.com/buffakee/project-largo/releases/tag/v0.2.0-beta.2),
+from [the Beta 2.5 release](https://github.com/buffakee/project-largo/releases/tag/v0.2.0-beta.2.5),
 verify `SHA256SUMS`, then install with Fedora's package manager:
 
 ```bash
-sudo dnf install "$HOME/Downloads/project-largo-0.2.0.beta.2-1.fc44.noarch.rpm"
+sudo dnf install "$HOME/Downloads/project-largo-0.2.0.beta.2.5-1.fc44.noarch.rpm"
 ```
 
 Open Largo, complete setup and enable User Themes in your GNOME session before
 applying a custom Shell theme. A fresh login may be needed for extension discovery.
 There is no public DNF update repository yet; later beta RPMs can be downloaded
-and installed with DNF. See [BETA2_NOTES.md](BETA2_NOTES.md) for limitations.
+and installed with DNF. See [BETA25_NOTES.md](BETA25_NOTES.md) for limitations.
 
 This same command upgrades an existing RPM installation; no uninstall is needed.
 Close Largo first, install the RPM, then reopen it to prepare your account. Run
-**Set up app themes** and fully reopen Zed and Qt applications.
+menu → **Set up app themes** if setup is incomplete or a newly installed app
+needs intervention. Normal theme changes require only select → **Apply theme**.
+For the most consistent results, sign out and sign back in: some apps keep their
+process alive after their windows close. No routine status/retry sequence is needed.
 Hotfix 2 declares the missing process-tools and Xwayland dependencies, corrects
 fresh-account Bibata enrollment and native Zed default-settings enrollment, and
 routes supported GNOME Qt launchers through GTK-framed Xwayland windows. Fresh
@@ -57,7 +60,7 @@ sudo dnf install python3 python3-gobject gtk4 libadwaita
 ```
 
 **The remaining standard components can be installed from inside Largo.** After
-installing and opening the app, click **Set up / Refresh integrations**, then
+installing and opening the app, open the menu → **Set up app themes**, then
 **Install and continue**. Review the package details and authenticate through the
 normal administrator prompt. Largo installs only missing standard packages,
 verifies the result and resumes application setup automatically. Cancelling or
@@ -151,7 +154,7 @@ Launch **Project Largo** from the applications menu, or run:
 ~/.local/bin/project-largo pick
 ```
 
-Before the first palette apply, complete **Set up / Refresh integrations** so any
+Before the first palette apply, complete menu → **Set up app themes** so any
 missing renderer or GTK/Qt components can be installed from the app.
 
 Choose a preset and press **Apply palette**. Vanilla Gnome and Vanilla Gnome Dark
@@ -165,7 +168,7 @@ compatible with GNOME 50.
 1. Open a newly installed supported app once so it creates its own profile.
    For Obsidian, register/open the vault you want themed.
 2. Fully close apps whose profile/settings/extension hooks need enrollment.
-3. In Largo, press **Set up / Refresh integrations**.
+3. In Largo, open the menu → **Set up app themes**.
 4. Read the individual results. Missing apps are skipped. Follow any **Open app
    once**, **Close app and retry**, **Restart required** or administrator message.
 5. Reopen startup-styled apps to load the new palette. Zotero may need its PDF

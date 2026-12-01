@@ -1,22 +1,29 @@
 # First-run application integrations
 
-The Phase 2 development picker calls this **Set up app themes**. Its normal
-status uses app names and next steps, with paths/backup identifiers under
-**Details**. **Retry** operates on the selected discovered target, not every
-profile. Optional **Login screen appearance…** is separate in the header menu;
-it adds theme support to an existing GDM and does not install a login manager.
-See [PHASE2_NOTES.md](PHASE2_NOTES.md). Older published builds retain the labels
-described below until the development changes are explicitly released.
+The Beta 2.5 picker places **Set up app themes**, **App theme status** and
+**Recheck app theme status** in the header menu. Setup runs directly with progress
+in the main window; it does not open the status window. Missing packages still
+offer **Install and continue**. On errors or incomplete setup, a red warning icon
+appears on the menu and beside **App theme status**. Open that view for grouped
+**GTK 3**, **GTK 4**, **Qt 5**, **Qt 6** and app-specific diagnostics, per-target
+repair and recovery. Reopening notices and absent optional apps are not errors.
+Older Beta 2 builds retain their previous layout; see [Beta 2.5 notes](BETA25_NOTES.md).
 
-Use **Set up / Refresh integrations** in the GTK picker to check/install required
-components, then choose and apply a preset.
+First time: open the menu → **Set up app themes**, then select a theme and
+**Apply theme**. After setup, normal use is simply select → Apply. Setup is needed
+again only when adding apps/profiles that need additional intervention; new native
+Terminal profiles inherit existing Terminal enrollment on the next Apply.
+Checking status and pressing Retry are troubleshooting actions, not routine steps.
+For the most consistent desktop-wide results, sign out and sign back in after
+Apply. Largo updates supported live settings where possible, but closing an app's
+window can leave its GTK process running with older startup-loaded CSS.
 The current **applied** preset is used, not a different highlighted picker row.
 On a new installation, setup can render the reported default preset before the
 first desktop apply. Later palette changes update enrolled integrations.
 
 ## Installing required components from setup
 
-On Fedora, the picker **Set up / Refresh integrations** action checks the
+On Fedora, the menu's **Set up app themes** action checks the
 standard GTK/Qt dependency set before changing application profiles. Missing
 packages are listed in a details expander. **Install and continue** invokes only
 `/usr/bin/dnf` through Polkit's `/usr/bin/pkexec`; application code and user
@@ -199,7 +206,7 @@ these adapters.
 
 ### Native Qt5 and Qt6 Widgets
 
-`qt5` and `qt6` participate in ordinary **Set up / Refresh integrations** and
+`qt5` and `qt6` participate in ordinary **Set up app themes** and
 subsequent palette application. Fedora dependencies are `qt5ct` and `qt6ct`;
 native GNOME Wayland applications also need the matching Qt Wayland package.
 Missing plugins report **Setup needed** with an installation command and do not
@@ -374,6 +381,11 @@ old resources. Custom styling targets GNOME Shell 50; a future major falls back
 to stock resources. Both Vanilla presets use exact stock stylesheets.
 
 Once enrolled, successful explicit GNOME palette application queues GDM data.
+Ordinary Apply does not request administrator authentication. Repeating **Match
+login screen** also reuses a verified configured publisher without authentication;
+only initial installation or an actual system-helper/configuration migration
+requires administrator setup. The user request is queued asynchronously, so
+publication and its later appearance at the login screen are separate states.
 Automatic GNOME/Niri startup restoration does not overwrite the last explicit
 choice. A native Noctalia/Niri greeter watcher is not installed automatically;
 existing separately installed compatibility watchers remain separately owned.

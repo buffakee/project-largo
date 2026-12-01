@@ -21,13 +21,14 @@ Packaged with **19 custom palettes** (including light Bubblegum), stock **GNOME 
 
 [![GNOME Activities overview with the Largo palette, matching wallpaper and cream-colored YAMIS icons](assets/screenshots/largo-gnome-overview.png)](assets/screenshots/largo-gnome-overview.png)
 
-**Version:** `0.2.0-beta.2` — **Beta 2** · **Target:** Fedora 44 / GNOME Shell 50
+**Version:** `0.2.0-beta.2.5` — **Beta 2.5** · **Target:** Fedora 44 / GNOME Shell 50
 
-**[Download Beta 2](https://github.com/buffakee/project-largo/releases/tag/v0.2.0-beta.2)**
-for native GTK/Qt previews, recoverable palette changes, clearer app results and
-a graphical Fedora installer. It includes all Beta 1 hotfixes.
-See [BETA2_NOTES.md](BETA2_NOTES.md) for upgrading and reopening requirements.
-Earlier Beta 1 releases and attachments remain available unchanged.
+**[Download Beta 2.5](https://github.com/buffakee/project-largo/releases/tag/v0.2.0-beta.2.5)**
+for menu-based setup, clearer toolkit status/attention indicators, automatic app
+refresh retries and password-free reuse of configured login-screen theme support.
+It retains Beta 2's native GTK/Qt previews, recoverable changes and graphical installer.
+See [BETA25_NOTES.md](BETA25_NOTES.md) for upgrading and sign-out guidance.
+Earlier releases and attachments remain available unchanged.
 
 Beta 1 consolidates the earlier Alpha installer and newer local desktop features
 into one application. See [CONSOLIDATION.md](CONSOLIDATION.md) for implementation
@@ -35,19 +36,20 @@ scope; this beta does not claim complete coverage of every application.
 
 ## Start here
 
-**[Download Beta 2](https://github.com/buffakee/project-largo/releases/tag/v0.2.0-beta.2)**
+**[Download Beta 2.5](https://github.com/buffakee/project-largo/releases/tag/v0.2.0-beta.2.5)**
 for the unified Fedora/GNOME app. The release includes a graphical installer ZIP,
-unsigned RPM/SRPM and a source kit with checksums. Read [BETA2_NOTES.md](BETA2_NOTES.md) before installation.
+unsigned RPM/SRPM and a source kit with checksums. Read [BETA25_NOTES.md](BETA25_NOTES.md) before installation.
 There is no public update repository yet. See [release workflow](PUBLISHING.md).
 The Alpha links below are retained as historical source, not the current package.
 
-1. **[Download Beta 2](https://github.com/buffakee/project-largo/releases/tag/v0.2.0-beta.2)**
+1. **[Download Beta 2.5](https://github.com/buffakee/project-largo/releases/tag/v0.2.0-beta.2.5)**
    — choose `installer-x86_64.zip`, the Fedora `.noarch.rpm`, or the source kit;
    verify `SHA256SUMS`.
 2. **[Follow the first-install guide](GETTING_STARTED.md)**
    — prerequisites, installation, first palette and application setup.
 3. **[Understand app statuses](INTEGRATIONS.md#status-meanings)**
-   — including apps that need opening once, closing or restarting.
+   — first-time menu → Set up app themes, then select → Apply theme. Sign out/in
+   for the most consistent results; checking status is optional troubleshooting.
 4. **[Recovery and removal](RECOVERY.md)**
    — stock appearance, previous palette and backed-up settings.
 
@@ -81,7 +83,7 @@ delivery requirements](PUBLISHING.md).
 ## Standard dependencies — GTK and Qt together
 
 The unified release includes GTK and native Qt5/Qt6 Widgets support. Once Largo
-opens, click **Set up / Refresh integrations**: it detects missing components,
+opens, use the menu → **Set up app themes**: it detects missing components,
 offers **Install and continue**, authenticates with Polkit and resumes setup after
 verification. Package details are available before approving. Cancelling retains
 existing integration configuration; setup can be retried.

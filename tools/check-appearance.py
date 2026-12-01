@@ -57,7 +57,7 @@ def worker():
             interface.set_string(args[3], args[4])
             return subprocess.CompletedProcess(args, 0)
         return native_run(args, **kwargs)
-    def refresh(changed_paths=()):
+    def refresh(changed_paths=(), **kwargs):
         with patch.object(yamis.subprocess, 'check_output', return_value=repr(interface.get_string('icon-theme'))), \
              patch.object(yamis.subprocess, 'run', side_effect=command):
             yamis.main()
@@ -81,6 +81,9 @@ def worker():
     assert slot_a.startswith('yamis-noctalia-')
     assert (Path.home() / '.local/share/icons' / slot_a / '.noctalia-accent').read_text().strip() == '#ede0b7'
     assert '#ede0b7' in (Path.home() / '.local/share/icons' / slot_a / 'apps/scalable/firefox.svg').read_text()
+    terminal = Path.home() / '.local/share/icons' / slot_a / 'apps/scalable/org.gnome.Ptyxis.svg'
+    assert terminal.resolve() == terminal.with_name('utilities-terminal.svg').resolve()
+    assert '#ede0b7' in terminal.read_text()
     # A user's later choice takes precedence over the bundled default.
     background.set_string('picture-uri', 'file:///tmp/custom-light.jpg')
     background.set_string('picture-uri-dark', 'file:///tmp/custom-dark.jpg')

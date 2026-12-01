@@ -519,6 +519,18 @@ class MaintainedApplicationFlowTests(unittest.TestCase):
         for slot in ('a', 'b'):
             self.assertEqual((self.home / f'.local/share/org.gnome.Ptyxis/palettes/project-largo-{slot}.palette').read_bytes(), old_bytes)
 
+    def test_apply_enrolls_new_terminal_profile_only_after_app_setup(self):
+        untouched = self.execute('ptyxis', 'apply', enrolled_only=True)
+        self.assertEqual(untouched['results'], [])
+        self.assertEqual(self.terminal.get_string('palette'), 'personal')
+        self.execute('ptyxis')
+        second = self.second_terminal()
+        self.artifacts = self.payload('light')
+        report = self.execute('ptyxis', 'apply', 'oma Bubblegum', enrolled_only=True)
+        self.assertEqual([r['state'] for r in report['results']], ['Ready', 'Ready'])
+        self.assertIn(second.get_string('palette'), ('project-largo-a', 'project-largo-b'))
+        self.assertEqual(len(self.c.registry()), 2)
+
     def test_ptyxis_failed_second_profile_retries_transition_after_shared_publication(self):
         second = self.second_terminal()
         self.execute('ptyxis')

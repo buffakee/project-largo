@@ -11,6 +11,22 @@ def app_name(key):
     return NAMES.get(key, key.replace('-', ' ').capitalize())
 
 
+def toolkit_groups(rows):
+    """Keep per-target recovery while presenting toolkits, not adapter internals."""
+    names = ('GTK 3', 'GTK 4', 'Qt 5', 'Qt 6', 'App-specific themes', 'Desktop appearance')
+    groups = {name: [] for name in names}
+    for row in rows:
+        if row['app'] == 'gdm':
+            continue
+        group = {'gtk-support': 'GTK 3', 'gnome-launchers': 'GTK 3',
+                 'ptyxis': 'GTK 4', 'text-editor': 'GTK 4', 'qt5': 'Qt 5', 'qt6': 'Qt 6',
+                 'icons': 'Desktop appearance'}.get(row['app'], 'App-specific themes')
+        groups[group].append(row)
+    return [dict(name=name, rows=groups[name], attention=sum(
+        row['state'] not in ('Ready', 'Not installed', 'Restart required') for row in groups[name]))
+        for name in names if groups[name] or name in ('GTK 3', 'GTK 4')]
+
+
 def palette_name(name):
     return {'Vanilla Gnome': 'GNOME default (light)', 'Vanilla Gnome Dark': 'GNOME default (dark)'}.get(name, name.removeprefix('oma '))
 

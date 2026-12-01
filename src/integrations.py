@@ -380,7 +380,12 @@ def execute(context, action='status', app=None, dry_run=False, artifacts=None, p
             found.add(target['key'])
             tx = Transaction(context, target['key'], lambda: adapter.guard(target))
             try:
-                if enrolled_only and target['key'] not in registry:
+                # New native GTK profiles inherit the existing app's enrollment.
+                # They use supported live settings and must not require another
+                # setup click just because the app created a new profile UUID.
+                inherited = (adapter.name in ('ptyxis', 'text-editor') and any(
+                    entry.get('app') == adapter.name for entry in registry.values()))
+                if enrolled_only and target['key'] not in registry and not inherited:
                     continue
                 if target['key'] in retained:
                     results.append(result(adapter.name, target['key'], 'Failed',
@@ -614,13 +619,18 @@ def dispatch(args, context, engine):
     if args.action in ('admin-setup', 'admin-restore'):
         if args.action == 'admin-setup':
             from integration_apps import GDM
-            if GDM(context).discover()[0].get('absent'):
+            adapter = GDM(context)
+            target = adapter.discover()[0]
+            if target.get('absent'):
                 if args.json:
                     print(json.dumps(dict(palette=palette, failed=False, results=[],
                         message='The GNOME login screen is not installed. This optional feature is unavailable.')))
                 else:
                     print('Not installed: GDM — optional integration skipped.')
                 return 0
+            # Match/update is idempotent: authenticate only to install or migrate
+            # trusted system files. A healthy publisher already owns that work.
+            needs_admin = adapter.inspect(target, palette=None)['state'] == 'Administrator setup required'
             # Queue user-owned DATA before authentication. The publisher never
             # imports this user-side code when running as root.
             from gdm_client import request
@@ -639,6 +649,21 @@ def dispatch(args, context, engine):
                     tx.write(queue / (data['wallpaper'] + '.png'), image)
                 tx.write(queue / 'request.json', json_bytes(data), 'json')
                 tx.finish()
+                if not needs_admin:
+                    registry = context.registry()
+                    registry[key] = dict(registry.get(key, {}), app='gdm', palette=palette,
+                                         operation=tx.directory.name, target=tx.target)
+                    atomic(context.state / 'enrolled.json', json_bytes(registry))
+            if not needs_admin:
+                message = ('Login-screen appearance queued for the configured publisher. '
+                           'No administrator authentication is needed. It appears when the login screen next starts.')
+                if args.json:
+                    print(json.dumps(dict(palette=palette, failed=False, results=[], message=message,
+                                          operation=tx.directory.name,
+                                          admin_operation=registry[key].get('admin_operation'))))
+                else:
+                    print(message)
+                return 0
             source = context.root / 'gdm_admin.py'
             expected = digest(source.read_bytes())
             staged = '/usr/local/libexec/project-largo-gdm-admin-' + expected[:16]

@@ -23,7 +23,7 @@ DIRECTORIES = ('src', 'assets/noctalia', 'assets/community', 'assets/appearance'
                'bin', 'desktop', 'packaging', 'LICENSES', 'extras')
 FILES = ('install.py', 'package_entry.py', 'VERSION', 'LICENSE', 'README.md',
           'GETTING_STARTED.md', 'INSTALLING.md', 'INTEGRATIONS.md', 'RECOVERY.md', 'THIRD_PARTY.md',
-         'PUBLISHING.md', 'DEVELOPMENT.md', 'RELEASE_VALIDATION.md', 'PHASE2_NOTES.md', 'PREVIEW_NOTES.md', 'BETA2_NOTES.md', 'CONSOLIDATION.md', 'REFERENCE.md',
+          'PUBLISHING.md', 'DEVELOPMENT.md', 'RELEASE_VALIDATION.md', 'PHASE2_NOTES.md', 'PREVIEW_NOTES.md', 'BETA2_NOTES.md', 'BETA25_NOTES.md', 'CONSOLIDATION.md', 'REFERENCE.md',
          'CHANGELOG.md', 'BETA_NOTES.md', 'HOTFIX_NOTES.md', 'HOTFIX2_NOTES.md', 'requirements-fedora.txt', 'SOURCE_ORIGINS.json', 'UPSTREAM_SNAPSHOT.json')
 BLOCKERS = ('Unrestricted/COPR distribution requires review of the separately licensed Valve artwork and remaining collection attribution.',
             'Community-template contribution licensing is recorded separately in THIRD_PARTY.md.')

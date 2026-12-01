@@ -5,6 +5,8 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+import io
+from types import SimpleNamespace
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -14,6 +16,79 @@ import integrations
 
 
 class Results(unittest.TestCase):
+    def test_apply_retries_unresolved_targets_once_without_touching_ready_or_recovery(self):
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory)
+            context = integrations.Context(home)
+            integrations.atomic(context.state / 'enrolled.json', b'{"ptyxis:one":{"app":"ptyxis"}}')
+            rows = [integrations.result(app, key, state, 'fixture', **extra) for app, key, state, extra in (
+                ('ptyxis', 'ptyxis:one', 'Setup needed', {}),
+                ('zed', 'zed:ready', 'Ready', {}),
+                ('zen', 'zen:locked', 'Close app and retry', {}),
+                ('gdm', 'gdm:one', 'Setup needed', {}),
+                ('zotero', 'zotero:recovery', 'Failed', {'recovery_required': True}))]
+            first = dict(results=rows, failed=True)
+            second = dict(results=[integrations.result('ptyxis', 'ptyxis:one', 'Ready', 'repaired')], failed=False)
+            with patch.object(engine, 'HOME', home), patch.object(integrations, 'execute', side_effect=[first, second]) as execute:
+                result = engine.refresh_integrations('oma Largo')
+            self.assertEqual(execute.call_count, 2)
+            self.assertEqual(execute.call_args.kwargs['target_keys'], {'ptyxis:one'})
+            self.assertTrue(execute.call_args.kwargs['published'])
+            self.assertEqual(result['integration:ptyxis:one']['state'], 'Ready')
+            self.assertEqual(result['integration:zotero:recovery']['state'], 'Failed')
+
+    def test_apply_does_not_loop_on_persistent_failure(self):
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory)
+            context = integrations.Context(home)
+            integrations.atomic(context.state / 'enrolled.json', b'{"ptyxis:one":{"app":"ptyxis"}}')
+            report = dict(results=[integrations.result('ptyxis', 'ptyxis:one', 'Failed', 'persistent')], failed=True)
+            with patch.object(engine, 'HOME', home), patch.object(integrations, 'execute', return_value=report) as execute:
+                result = engine.refresh_integrations('oma Largo')
+            self.assertEqual(execute.call_count, 2)
+            self.assertEqual(result['integration:ptyxis:one']['state'], 'Failed')
+
+    def test_existing_login_screen_match_never_authenticates(self):
+        import integration_apps
+        import gdm_client
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory)
+            context = integrations.Context(home)
+            key = 'gdm:system:' + str(home)
+            integrations.atomic(context.state / 'enrolled.json', integrations.json_bytes({key:dict(app='gdm', admin_operation='123')}))
+            args = SimpleNamespace(action='admin-setup', app='gdm', json=True)
+            e = SimpleNamespace(selection=lambda: {'palette':'Vanilla Gnome'})
+            output = io.StringIO()
+            with patch.object(integration_apps.GDM, 'discover', return_value=[dict(key=key)]), \
+                 patch.object(integration_apps.GDM, 'inspect', return_value={'state':'Ready'}), \
+                 patch.object(gdm_client, 'request', return_value=({'palette':'Vanilla Gnome'}, None)), \
+                 patch.object(context, 'runner', side_effect=AssertionError('No privileged command allowed')) as runner, \
+                 contextlib.redirect_stdout(output):
+                self.assertEqual(integrations.dispatch(args, context, e), 0)
+            runner.assert_not_called()
+            self.assertIn('No administrator authentication', json.loads(output.getvalue())['message'])
+            self.assertEqual(context.registry()[key]['admin_operation'], '123')
+            self.assertEqual(json.loads((home / '.local/state/project-largo/gdm/request.json').read_text())['palette'], 'Vanilla Gnome')
+
+    def test_missing_login_screen_helper_still_requires_authenticated_install(self):
+        import integration_apps
+        import gdm_client
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory)
+            context = integrations.Context(home)
+            key = 'gdm:system:' + str(home)
+            args = SimpleNamespace(action='admin-setup', app='gdm', json=True)
+            e = SimpleNamespace(selection=lambda: {'palette':'Vanilla Gnome'})
+            with patch.object(integration_apps.GDM, 'discover', return_value=[dict(key=key)]), \
+                 patch.object(integration_apps.GDM, 'inspect', return_value={'state':'Administrator setup required'}), \
+                 patch.object(gdm_client, 'request', return_value=({'palette':'Vanilla Gnome'}, None)), \
+                 patch.object(context, 'runner', side_effect=PermissionError('fixture: authentication denied')) as runner:
+                with self.assertRaises(PermissionError):
+                    integrations.dispatch(args, context, e)
+            self.assertEqual(runner.call_args.args[0][0], '/usr/bin/pkexec')
+            self.assertFalse((home / '.local/state/project-largo/gdm/request.json').exists())
+            self.assertEqual(context.registry(), {})
+
     def test_retry_only_unresolved_targets_and_failed_legacy_hooks(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

@@ -17,7 +17,7 @@ from the extracted folder, not from inside the archive viewer. If your extractio
 tool discarded executable permissions, enable **Executable as Program** in the
 launcher's Files properties. No `.desktop` trust workaround is required.
 
-This companion is included with **[Beta 2](https://github.com/buffakee/project-largo/releases/tag/v0.2.0-beta.2)**.
+This companion is included with **[Beta 2.5](https://github.com/buffakee/project-largo/releases/tag/v0.2.0-beta.2.5)**.
 Earlier Beta 1/Hotfix 1/Hotfix 2 downloads are unchanged. For build and publication
 instructions, see [PUBLISHING.md](PUBLISHING.md).
 

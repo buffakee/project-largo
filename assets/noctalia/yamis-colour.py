@@ -17,7 +17,7 @@ SLOTS = ("yamis-noctalia-a", "yamis-noctalia-b")
 STATE = HOME / ".local/state/noctalia"
 GSETTINGS = ["/usr/bin/gsettings"]
 SCHEMA = "org.gnome.desktop.interface"
-COMPAT_REVISION = "gnome-tray-1-opencode-square-1"
+COMPAT_REVISION = "gnome-tray-1-opencode-square-1-ptyxis-1"
 
 
 def tray_aliases(destination):
@@ -28,6 +28,9 @@ def tray_aliases(destination):
     """
     status = destination / 'status/scalable'
     aliases = {
+        # Fedora's default Terminal requests its application ID rather than
+        # utilities-terminal. Keep this alias inside the generated theme.
+        'org.gnome.Ptyxis': 'apps/scalable/utilities-terminal.svg',
         'bluetooth-active-symbolic': 'status/scalable/bluetooth-active.svg',
         'bluetooth-disabled-symbolic': 'status/scalable/bluetooth-disabled.svg',
         'bluetooth-disconnected-symbolic': 'status/scalable/bluetooth-offline.svg',
@@ -65,9 +68,11 @@ def tray_aliases(destination):
         if not target.is_file():
             continue
         status.mkdir(parents=True, exist_ok=True)
-        alias = status / (name + '.svg')
+        directory = destination / 'apps/scalable' if name == 'org.gnome.Ptyxis' else status
+        directory.mkdir(parents=True, exist_ok=True)
+        alias = directory / (name + '.svg')
         if not alias.exists() and not alias.is_symlink():
-            alias.symlink_to(os.path.relpath(target, status))
+            alias.symlink_to(os.path.relpath(target, directory))
 
 
 def render(source, destination, accent):

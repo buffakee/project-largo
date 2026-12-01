@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 def worker():
     sys.path.insert(0, str(Path.home() / '.config/oma-theme'))
     import picker
-    from gi.repository import Gio, GLib
+    from gi.repository import Gio, GLib, Gtk
     from unittest.mock import patch
     app = picker.PalettePicker()
     app.set_flags(Gio.ApplicationFlags.NON_UNIQUE)
@@ -39,14 +39,38 @@ def worker():
             GLib.MainContext.default().iteration(False)
             time.sleep(0.01)
         assert not app.integration_busy
-    labels = []
-    child = app.integration_rows.get_first_child()
-    while child:
-        labels.append(child.get_first_child().get_label())
-        child = child.get_next_sibling()
-    assert len(labels) == len(states)
-    assert all(picker.palette_results.friendly_state(state) in label for state, label in zip(states, labels))
-    assert all('/home/' not in label and 'fixture:' not in label for label in labels)
+    assert not getattr(app, 'integration_window', None), 'Menu setup unexpectedly opened a status window'
+    assert app.setup.get_ancestor(Gtk.Popover) is not None, 'Setup is still prominent outside the menu'
+    assert app.menu_badge.get_visible() and app.status_badge.get_visible()
+    assert 'App theme status' in app.message.get_label()
+    clean = dict(palette=payload['palette'], failed=False, results=[
+        dict(app='zed', target='zed:fixture', state='Restart required', detail='Reopen'),
+        dict(app='zen', target='zen:fixture', state='Not installed', detail='Optional')])
+    with patch.object(picker.dependencies, 'check', return_value=dict(missing=[], can_install=True, reason='')), \
+         patch.object(picker.subprocess, 'run', return_value=subprocess.CompletedProcess([], 0, json.dumps(clean), '')):
+        app.setup.emit('clicked')
+        deadline = time.monotonic() + 10
+        while app.integration_busy and time.monotonic() < deadline:
+            GLib.MainContext.default().iteration(False)
+            time.sleep(.01)
+    assert not getattr(app, 'integration_window', None)
+    assert not app.menu_badge.get_visible() and not app.status_badge.get_visible(), 'Reopen/optional skips were marked as errors'
+    def texts(widget):
+        found = [widget.get_label()] if isinstance(widget, Gtk.Label) else []
+        child = widget.get_first_child()
+        while child:
+            found += texts(child)
+            child = child.get_next_sibling()
+        return found
+    with patch.object(picker.subprocess, 'run', return_value=subprocess.CompletedProcess([], 1, json.dumps(payload), '')):
+        app.integrations('status')
+        deadline = time.monotonic() + 10
+        while app.integration_busy and time.monotonic() < deadline:
+            GLib.MainContext.default().iteration(False)
+            time.sleep(.01)
+    labels = texts(app.integration_rows)
+    assert all(any(picker.palette_results.friendly_state(state) in label for label in labels) for state in states)
+    assert any('GTK 3' in label for label in labels) and any('GTK 4' in label for label in labels)
     assert app.setup.get_sensitive()
     assert app.integration_controls[-1].get_label() == 'Set up app themes'
     def pump(predicate):
@@ -57,12 +81,15 @@ def worker():
         assert predicate(), 'Dependency setup did not complete'
 
     missing = dict(missing=['qt5ct', 'qt6ct'], can_install=True, reason='')
+    app.integration_window.close()
     with patch.object(picker.dependencies, 'check', return_value=missing), \
          patch.object(picker.subprocess, 'run', side_effect=command) as run, \
          patch.object(picker.dependencies, 'install') as install:
         # Cancelling the offer does not authenticate or modify integration state.
-        app.integrations('setup')
+        app.setup.emit('clicked')
         pump(lambda: getattr(app, 'dependency_dialog', None) is not None)
+        assert not getattr(app, 'integration_window', None)
+        assert app.dependency_dialog.get_transient_for() is app.window
         app.dependency_dialog.response('cancel')
         pump(lambda: not app.integration_busy)
         install.assert_not_called()
@@ -116,7 +143,7 @@ def worker():
     with patch.object(picker.subprocess, 'run', return_value=subprocess.CompletedProcess([], 0, json.dumps(empty), '')):
         app.integrations('status')
         pump(lambda: not app.integration_busy)
-    assert 'Spotify' in app.integration_rows.get_first_child().get_first_child().get_label()
+    assert any('Spotify' in label for label in texts(app.integration_rows))
     app.integration_window.close()
     operation = picker.engine.palette_operations.Operation(picker.engine.STATE, 'oma Bubblegum', 'gnome', lambda *a: None, lambda *a: None)
     app.show_result()

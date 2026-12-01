@@ -85,6 +85,7 @@ class Appearance:
         # Replace the only literal selector colours added by the light-palette
         # template, so cached user CSS cannot leave light link/focus ink behind.
         css += '\n*:link, link, button.link { color: var(--accent-color); }\n*:focus-visible { outline-color: var(--accent-color); }\n'
+        css += '.largo-attention { color: @error_color; -gtk-icon-palette: warning @error_color, error @error_color; }\n'
         candidate, errors = Gtk.CssProvider(), []
         # GTK evaluates media conditions per provider. libadwaita configures its
         # own provider, but our application-owned copy needs the same preference.

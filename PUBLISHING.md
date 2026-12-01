@@ -1,5 +1,17 @@
 # Fedora RPM build and publication
 
+## Beta 2.5
+
+Version `0.2.0-beta.2.5` adds menu-based direct setup, grouped diagnostics,
+attention indicators, bounded automatic app refresh retries and idempotent
+configured login-screen matching. See [BETA25_NOTES.md](BETA25_NOTES.md).
+Build the reviewed committed candidate with
+`python3 -B tools/build-rpm.py --github-beta --release 1`, then build/check its
+clean-HEAD source kit. Publish prerelease `v0.2.0-beta.2.5` with matching RPM,
+SRPM, graphical installer ZIP, source kit and combined SHA256SUMS. Keep all
+earlier tags/assets. Unsigned RPMs, artwork notices and repository limitations
+remain unchanged.
+
 ## Beta 2
 
 Version `0.2.0-beta.2` combines Phase 2 durable palette recovery/clearer results,

@@ -658,6 +658,19 @@ def refresh_integrations(palette=None, explicit=True, target_keys=None):
         atomic(context.state / 'artifacts.json', integrations.json_bytes({str(p): v.hex() for p, v in cached.items()}))
         report = integrations.execute(context, 'apply', palette=selected, enrolled_only=True,
                                        skip_apps=() if explicit else ('gdm',), target_keys=target_keys)
+        # One bounded repair pass, using the same freshly published palette as
+        # Apply. Never retry locked profiles, administrator setup or retained journals.
+        # Per-target failures must not make a successful desktop change depend
+        # on the user finding and pressing its Retry button.
+        retry_keys = {row['target'] for row in report['results']
+                      if row['state'] in ('Failed', 'Setup needed')
+                      and not row.get('recovery_required') and row['app'] != 'gdm'}
+        if retry_keys:
+            retried = integrations.execute(context, 'apply', palette=selected, enrolled_only=True,
+                                           target_keys=retry_keys, published=True)
+            replacements = {row['target']: row for row in retried['results']}
+            report['results'] = [replacements.get(row['target'], row) for row in report['results']]
+            report['failed'] = any(row['state'] == 'Failed' for row in report['results'])
         atomic(context.state / 'last-results.json', json.dumps(report, indent=2) + '\n')
     return {'integration:' + row['target']: dict(ok=row['state'] != 'Failed',
             pending=row['state'] not in ('Ready', 'Not installed'), detail=row['detail'], state=row['state'],

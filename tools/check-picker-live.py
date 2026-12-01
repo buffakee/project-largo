@@ -138,15 +138,26 @@ def worker(args):
             raise RuntimeError('Existing dialog did not receive the new appearance')
         if args.native:
             capture(dialog, label + '-dialog', expected)
-    if args.native:
+    fixture = dict(palette='oma Everforest', failed=False, results=[
+        dict(app='ptyxis', target='ptyxis:native:fixture', state='Ready', detail='Palette and settings verified'),
+        dict(app='qt6', target='qt6:native:fixture', state='Setup needed', detail='Fixture: install required support')])
+    check = contextlib.nullcontext() if args.native else patch.object(picker.subprocess, 'run',
+        return_value=subprocess.CompletedProcess([], 2, json.dumps(fixture), ''))
+    with check:
         app.integrations('status')
         deadline = time.monotonic() + 30
         while app.integration_busy:
             if time.monotonic() > deadline:
                 raise RuntimeError('App-theme status dialog did not finish')
             pump(.1)
-        capture(app.integration_window, 'picker-app-themes', expected)
-        app.integration_window.close()
+    capture(app.integration_window, 'picker-app-themes', expected)
+    app.integration_window.close()
+    if not args.native:
+        popover = app.setup.get_ancestor(Gtk.Popover)
+        popover.popup()
+        capture(app.window, 'picker-menu-attention', expected)
+        popover.popdown()
+    if args.native:
         app.open_login_screen()
         deadline = time.monotonic() + 30
         while app.integration_busy:

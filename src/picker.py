@@ -42,15 +42,27 @@ class PalettePicker(Adw.Application):
         self.undo.connect('clicked', lambda _: self.apply('rollback'))
         self.undo.set_tooltip_text('Reapply the previous palette. This does not undo every app setting or restore a backup.')
         header.pack_start(self.undo)
-        self.button = Gtk.Button(label='Apply palette', css_classes=['suggested-action'])
+        self.button = Gtk.Button(label='Apply theme', css_classes=['suggested-action'])
         self.button.connect('clicked', lambda _: self.apply('apply'))
         header.pack_end(self.button)
         menu = Gtk.MenuButton(icon_name='open-menu-symbolic', tooltip_text='More appearance settings')
+        menu_content = Gtk.Box(spacing=4)
+        menu_content.append(Gtk.Image(icon_name='open-menu-symbolic'))
+        self.menu_badge = Gtk.Image(icon_name='dialog-warning-symbolic', css_classes=['largo-attention'], visible=False,
+                                    tooltip_text='Appearance setup needs attention')
+        menu_content.append(self.menu_badge)
+        menu.set_child(menu_content)
         popover = Gtk.Popover()
         optional = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, margin_start=8, margin_end=8, margin_top=8, margin_bottom=8)
         login = Gtk.Button(label='Login screen appearance…')
+        self.login_menu_item = login
         login.connect('clicked', lambda _: (popover.popdown(), self.open_login_screen()))
-        optional.append(login)
+        login_row = Gtk.Box(spacing=6)
+        login.set_hexpand(True)
+        login_row.append(login)
+        self.login_badge = Gtk.Image(icon_name='dialog-warning-symbolic', css_classes=['largo-attention'], visible=False)
+        login_row.append(self.login_badge)
+        optional.append(login_row)
         self.error_menu_item = Gtk.Button(label='Last error details…', visible=False)
         self.error_menu_item.connect('clicked', lambda _: (popover.popdown(), self.show_error_details()))
         optional.append(self.error_menu_item)
@@ -109,9 +121,12 @@ class PalettePicker(Adw.Application):
         breakpoint.add_setter(self.preview.note, 'visible', False)
         self.window.add_breakpoint(breakpoint)
         self.window.connect('destroy', lambda *_: self.preview.close())
-        self.setup = Gtk.Button(label='Set up app themes', margin_start=18, margin_end=18)
-        self.setup.connect('clicked', lambda _: self.integrations('setup'))
-        layout.append(self.setup)
+        self.setup = Gtk.Button(label='Set up app themes')
+        self.setup.connect('clicked', lambda _: (popover.popdown(), self.integrations('setup', background=True)))
+        optional.prepend(self.setup)
+        self.integration_controls = []
+        self.row_controls = []
+        self.integration_message = Gtk.Label(wrap=True, xalign=0)
         self.selection_label = Gtk.Label(wrap=True, margin_start=18, margin_end=18, margin_top=8)
         layout.append(self.selection_label)
         self.list.connect('row-selected', lambda *_: self.update_selection_label())
@@ -120,19 +135,30 @@ class PalettePicker(Adw.Application):
             self.preview.select(self.list.get_selected_row().palette)
         self.message = Gtk.Label(wrap=True, margin_start=18, margin_end=18, margin_top=8)
         layout.append(self.message)
-        self.result_lines = Gtk.Label(wrap=True, margin_start=18, margin_end=18, margin_top=4)
+        self.result_lines = Gtk.Label(wrap=True, margin_start=18, margin_end=18, margin_top=4, margin_bottom=14)
         layout.append(self.result_lines)
         actions = Gtk.Box(spacing=6, margin_start=18, margin_end=18, margin_top=8, margin_bottom=14, halign=Gtk.Align.CENTER)
-        self.refresh_button = Gtk.Button(label='Refresh status')
+        self.refresh_button = Gtk.Button(label='Recheck app theme status')
         self.retry_button = Gtk.Button(label='Retry app updates')
         self.details_button = Gtk.Button(label='App theme status')
         self.recover_button = Gtk.Button(label='Recover interrupted change', visible=False)
-        self.refresh_button.connect('clicked', lambda _: self.apply('refresh-results'))
-        self.retry_button.connect('clicked', lambda _: self.apply('retry-failed'))
-        self.details_button.connect('clicked', lambda _: self.integrations('status'))
+        self.refresh_button.connect('clicked', lambda _: (popover.popdown(), self.integrations('status', background=True)))
+        self.retry_button.connect('clicked', lambda _: (popover.popdown(), self.apply('retry-failed')))
+        self.details_button.connect('clicked', lambda _: (popover.popdown(), self.integrations('status')))
         self.recover_button.connect('clicked', lambda _: self.apply('recover'))
-        for button in (self.refresh_button, self.retry_button, self.details_button, self.recover_button):
-            actions.append(button)
+        for button in (self.details_button, self.refresh_button, self.retry_button):
+            if button is self.details_button:
+                status_row = Gtk.Box(spacing=6)
+                button.set_hexpand(True)
+                status_row.append(button)
+                self.status_badge = Gtk.Image(icon_name='dialog-warning-symbolic', css_classes=['largo-attention'], visible=False)
+                status_row.append(self.status_badge)
+                optional.append(status_row)
+            else:
+                optional.append(button)
+        actions.append(self.recover_button)
+        actions.set_visible(False)
+        self.recovery_actions = actions
         layout.append(actions)
         self.window.set_content(layout)
         self.appearance = Appearance(self, engine)
@@ -186,6 +212,7 @@ class PalettePicker(Adw.Application):
         self.error_menu_item.set_visible(bool(self.error_details))
         self.error_menu_item.set_sensitive(not busy)
         self.recover_button.set_visible(bool(self.recovery_pending))
+        self.recovery_actions.set_visible(bool(self.recovery_pending))
         self.recover_button.set_sensitive(not busy and not (self.recovery_pending or {}).get('busy', False))
         if getattr(self, 'integration_controls', None):
             for button in self.integration_controls + getattr(self, 'row_controls', []):
@@ -227,15 +254,54 @@ class PalettePicker(Adw.Application):
             if 'Login screen' in result['attention']:
                 lines.append('Login-screen theme needs attention. Open Login screen appearance from the header menu.')
             self.result_lines.set_label('\n'.join(lines))
+            self.result_lines.set_label(self.result_lines.get_label() +
+                ('\n' if lines else '') + 'For the most consistent results, sign out and sign back in. Some apps keep running after their windows close.')
         else:
-            self.message.set_label('Choose a palette, then select Apply palette.')
-            self.result_lines.set_label('App theme setup is optional and can be checked separately.')
+            self.message.set_label('Choose a theme, then select Apply theme.')
+            self.result_lines.set_label('First time? Open the menu → Set up app themes. Then select a theme and Apply.')
         try:
             self.appearance.reload()
         except (ValueError, OSError) as error:
             self.error_details = str(error)
             self.result_lines.set_label('Largo could not refresh its own colours. Your desktop result is shown above; open Last error details from the header menu.')
+        self.update_attention(record)
         self.sync_controls()
+
+    def update_attention(self, record=None):
+        summary = palette_results.summary(record or {})
+        rows = summary.get('rows', [])
+        desktop_issue = 'GNOME desktop theme' in summary['attention']
+        login_enrolled = any(row['app'] == 'gdm' for row in rows)
+        try:
+            registry = engine.HOME / '.local/state/project-largo/integrations/enrolled.json'
+            if registry.is_file():
+                login_enrolled = login_enrolled or any(entry.get('app') == 'gdm' for entry in json.loads(registry.read_text()).values())
+            candidates = [engine.HOME / '.local/state/project-largo/integrations/last-results.json',
+                          engine.STATE / 'app-theme-observed-status.json',
+                          engine.STATE / 'login-screen-observed-status.json']
+            existing = [path for path in candidates if path.is_file()]
+            by_target = {row['target']: row for row in rows}
+            for path in sorted(existing, key=lambda path: path.stat().st_mtime):
+                report = json.loads(path.read_text())
+                if report.get('palette') == (record or engine.selection()).get('palette'):
+                    # Targeted reports must not erase unrelated failures.
+                    if report.get('full_scan'):
+                        by_target = {key: row for key, row in by_target.items() if row.get('legacy')}
+                    absent = {row['app'] for row in report.get('results', []) if row['state'] == 'Not installed'}
+                    by_target = {key: row for key, row in by_target.items() if row['app'] not in absent}
+                    by_target.update({row['target']: row for row in report.get('results', [])})
+            rows = list(by_target.values())
+        except (ValueError, OSError) as error:
+            self.error_details = str(error)
+        issues = [row for row in rows if row['state'] not in ('Ready', 'Not installed', 'Restart required')
+                  and not (row['app'] == 'gdm' and row['state'] == 'Administrator setup required' and not login_enrolled)]
+        setup_error = (engine.STATE / 'app-theme-setup-error.json').is_file()
+        app_issues = desktop_issue or setup_error or any(row['app'] != 'gdm' for row in issues)
+        login_issues = any(row['app'] == 'gdm' for row in issues)
+        self.menu_badge.set_visible(bool(app_issues or login_issues or self.error_details or self.recovery_pending))
+        self.status_badge.set_visible(bool(app_issues))
+        self.login_badge.set_visible(bool(login_issues))
+        self.result_has_issues = self.result_has_issues or bool(app_issues)
 
     def apply(self, action):
         if any(getattr(self, name, False) for name in ('update_busy', 'integration_busy', 'apply_busy', 'update_restart_pending')):
@@ -307,12 +373,13 @@ class PalettePicker(Adw.Application):
         dialog.add_response('close', 'Close')
         dialog.present()
 
-    def integrations(self, action, app=None, target=None, operation=None):
+    def integrations(self, action, app=None, target=None, operation=None, background=False):
         if any(getattr(self, name, False) for name in ('integration_busy', 'update_busy', 'apply_busy', 'update_restart_pending')):
             return
         if self.recovery_pending and action != 'status':
             return
-        if not getattr(self, 'integration_window', None):
+        self.background_integration = background
+        if not background and not getattr(self, 'integration_window', None):
             window = Adw.Window(transient_for=self.window, title='App themes',
                                 default_width=760, default_height=620, modal=True)
             self.integration_window = window
@@ -334,10 +401,13 @@ class PalettePicker(Adw.Application):
                 self.integration_controls.append(button)
             box.append(controls)
             window.set_content(box)
-        self.integration_window.present()
+        if not background:
+            self.integration_window.present()
         self.integration_request = dict(app=app, target=target, operation=operation)
         self.integration_busy = True
         self.integration_message.set_label('Checking app themes…' if action == 'status' else 'Updating app themes… Some apps may need closing first.')
+        if background:
+            self.message.set_label('Checking app themes…' if action == 'status' else 'Setting up app themes…')
         for button in self.integration_controls + [self.setup, self.button, self.undo]:
             button.set_sensitive(False)
         self.sync_controls()
@@ -358,7 +428,7 @@ class PalettePicker(Adw.Application):
             self.run_integrations('setup')
             return
         available = report['can_install']
-        dialog = Adw.MessageDialog(transient_for=self.integration_window,
+        dialog = Adw.MessageDialog(transient_for=getattr(self, 'integration_window', None) or self.window,
             heading='Install required components?' if available else 'Check required components',
             body=('Largo needs additional components for GTK and Qt support. Install them with your normal '
                   'administrator authentication, then continue setup automatically. '
@@ -396,17 +466,24 @@ class PalettePicker(Adw.Application):
     def dependency_progress(self, text):
         if text:
             self.integration_message.set_label('Installing required components…\n' + text[-1500:])
+            if getattr(self, 'background_integration', False):
+                self.message.set_label('Installing required components…\n' + text[-500:])
         return False
 
     def dependencies_installed(self, result):
         if result['ok']:
             self.run_integrations('setup')
         else:
-            self.setup_stopped(result['detail'] + '\nApplication integration setup was not run. Retry Set up when ready.')
+            self.setup_stopped(result['detail'] + '\nApplication integration setup was not run. Open App theme status for details.', failed=True)
 
-    def setup_stopped(self, detail):
+    def setup_stopped(self, detail, failed=False):
         self.integration_busy = False
         self.integration_message.set_label(detail)
+        if failed:
+            engine.atomic(engine.STATE / 'app-theme-setup-error.json', json.dumps({'detail': detail}))
+            self.error_details = detail
+        self.show_result()
+        self.message.set_label(detail)
         for button in self.integration_controls + [self.setup, self.button, self.undo]:
             button.set_sensitive(True)
         self.sync_controls()
@@ -444,17 +521,42 @@ class PalettePicker(Adw.Application):
         self.integration_busy = False
         for button in self.integration_controls + [self.setup, self.button, self.undo]:
             button.set_sensitive(True)
-        while self.integration_rows.get_first_child():
-            self.integration_rows.remove(self.integration_rows.get_first_child())
+        if not getattr(self, 'background_integration', False):
+            while self.integration_rows.get_first_child():
+                self.integration_rows.remove(self.integration_rows.get_first_child())
         try:
             report = json.loads(process.stdout)
         except (ValueError, TypeError):
             self.error_details = process.stderr or process.stdout
             self.integration_message.set_label('Could not check app themes. Open error details for more information.')
-            self.show_error_details()
+            if getattr(self, 'background_integration', False):
+                self.setup_stopped('App theme setup could not finish. Open App theme status from the menu.\n' + self.error_details, failed=True)
+            else:
+                self.show_error_details()
             self.sync_controls()
             return
+        observed = dict(report, full_scan=not any(self.integration_request.get(key) for key in ('app', 'target', 'operation')))
+        engine.atomic(engine.STATE / 'app-theme-observed-status.json', json.dumps(observed))
+        if action in ('setup', 'repair'):
+            if (engine.STATE / 'app-theme-setup-error.json').is_file():
+                self.error_details = ''
+            (engine.STATE / 'app-theme-setup-error.json').unlink(missing_ok=True)
+        if getattr(self, 'background_integration', False):
+            # Backend writes the same durable report used by the details view.
+            self.show_result()
+            issues = any(row['app'] != 'gdm' and row['state'] not in ('Ready', 'Not installed', 'Restart required')
+                         for row in report['results'])
+            self.message.set_label('Some app themes need attention. Open App theme status from the menu.' if issues else
+                                   'App themes are set up. Future theme changes update them automatically when you Apply.' if action == 'setup' else
+                                   'App theme status checked.')
+            if action == 'setup' and not issues:
+                self.result_lines.set_label('Select a theme and click Apply theme. For the most consistent results, sign out and sign back in afterward.')
+            return
         self.row_controls = []
+        failure = engine.STATE / 'app-theme-setup-error.json'
+        if failure.is_file():
+            self.integration_rows.append(Gtk.Label(label=json.loads(failure.read_text())['detail'],
+                                                   wrap=True, xalign=0, selectable=True, css_classes=['error']))
         self.integration_message.set_label('Previous app settings restored. Refresh status to review them.' if action == 'restore' else
             'Theme: ' + palette_results.palette_name(report['palette']) + ' · Review the next step for each app.')
         try:
@@ -474,6 +576,23 @@ class PalettePicker(Adw.Application):
         installed = {row['app'] for row in rows if row['state'] != 'Not installed'}
         counts = {name: sum(1 for row in rows if row['app'] == name and row['state'] != 'Not installed') for name in installed}
         absent_shown = set()
+        group_boxes = {}
+        for group in palette_results.toolkit_groups(rows):
+            count = group['attention']
+            title = group['name'] + (f" — {count} " + ('item needs attention' if count == 1 else 'items need attention') if count else '')
+            section = Gtk.Expander(label=title, expanded=bool(group['attention']))
+            children = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, margin_start=12, margin_top=8)
+            if group['name'] in ('GTK 3', 'GTK 4'):
+                children.append(Gtk.Label(label='Shared toolkit colours are applied with the desktop theme. '
+                    'Some apps keep running after their windows close. Fully quit and reopen them, '
+                    'or sign out and sign back in for the most consistent results.', wrap=True, xalign=0))
+                if group['name'] == 'GTK 3':
+                    children.append(Gtk.Label(label='Sandbox access below exposes both GTK 3 and GTK 4 configuration to supported Flatpaks.',
+                                              wrap=True, xalign=0, css_classes=['dim-label']))
+            section.set_child(children)
+            self.integration_rows.append(section)
+            for row in group['rows']:
+                group_boxes[id(row)] = children
         for row in rows:
             if row['app'] == 'gdm' or (row['state'] == 'Not installed' and row['app'] in installed):
                 continue
@@ -513,7 +632,7 @@ class PalettePicker(Adw.Application):
                 controls.append(restore)
                 self.row_controls.append(restore)
             box.append(controls)
-            self.integration_rows.append(box)
+            group_boxes[id(row)].append(box)
         self.show_result()
 
     def retry_from_details(self):
@@ -541,7 +660,7 @@ class PalettePicker(Adw.Application):
             box.append(Gtk.Label(label='Match GNOME’s login screen to your palette', wrap=True, css_classes=['title-3'], margin_start=20, margin_end=20))
             box.append(Gtk.Label(label='This is the screen shown before you sign in. GNOME calls it GDM. '
                 'Largo adds theme support to the existing login screen; it does not install a new login manager. '
-                'This optional, system-wide change needs administrator authentication. '
+                'Initial setup needs administrator authentication. Once configured, Apply theme updates it automatically without another password prompt. '
                 'If you use a different login screen, leave this feature off.', wrap=True, xalign=0, margin_start=20, margin_end=20))
             self.login_message = Gtk.Label(wrap=True, xalign=0, margin_start=20, margin_end=20)
             box.append(self.login_message)
@@ -575,8 +694,11 @@ class PalettePicker(Adw.Application):
         if action == 'admin-restore' and not getattr(self, 'login_restore_operation', None):
             return
         if action == 'admin-setup':
+            if not getattr(self, 'login_needs_admin', True):
+                self.login_command(action)
+                return
             dialog = Adw.MessageDialog(transient_for=self.login_window, heading='Match the login screen?',
-                body='Largo will request administrator authentication to add system-wide login-screen theme support. '
+                body='Largo will request administrator authentication to install or update system-wide login-screen theme support. '
                      'The change appears the next time the login screen starts. Your desktop will not be restarted.')
             dialog.add_response('cancel', 'Cancel')
             dialog.add_response('setup', 'Continue')
@@ -597,7 +719,7 @@ class PalettePicker(Adw.Application):
     def login_command(self, action):
         self.integration_busy = True
         self.sync_controls()
-        self.login_message.set_label('Checking login-screen settings…' if action == 'status' else 'Waiting for administrator authentication…')
+        self.login_message.set_label('Checking login-screen settings…' if action == 'status' else 'Updating login-screen appearance…')
         command = ['/usr/bin/python3', str(Path(__file__).with_name('engine.py')), 'integrations', action]
         command += ['--app', 'gdm'] if action == 'status' else ['gdm'] if action == 'admin-setup' else [self.login_restore_operation]
         command += ['--json']
@@ -616,6 +738,8 @@ class PalettePicker(Adw.Application):
             report = json.loads(process.stdout)
             rows = report.get('results', [])
             row = rows[0] if rows else None
+            self.login_needs_admin = bool(row and row['state'] == 'Administrator setup required')
+            engine.atomic(engine.STATE / 'login-screen-observed-status.json', json.dumps(report))
             self.login_restore_operation = report.get('admin_operation') or (row or {}).get('admin_operation')
             message = report.get('message') or (palette_results.app_instruction(row) if row else 'No login-screen changes were made.')
             if row and row['state'] == 'Ready':
@@ -628,6 +752,9 @@ class PalettePicker(Adw.Application):
         except (ValueError, TypeError):
             self.login_message.set_label('Login-screen setup could not finish. Review Technical details before retrying.')
             self.login_technical.set_label((process.stderr or process.stdout)[-5000:])
+            engine.atomic(engine.STATE / 'login-screen-observed-status.json', json.dumps(dict(
+                palette=engine.selection()['palette'], results=[dict(app='gdm', target='gdm:system:' + str(engine.HOME),
+                state='Failed', detail=self.login_technical.get_label())])))
         self.show_result()
         if row and row['state'] == 'Not installed':
             self.login_controls[1].set_sensitive(False)

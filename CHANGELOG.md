@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.2.0-beta.2.5 — Beta 2.5 — 2026-12-01
+
+- Move setup/status/recheck/retry into the header menu. Run setup directly without
+  opening the status window; retain required-component installation decisions.
+- Add persistent, error-coloured attention indicators and toolkit-grouped
+  diagnostics. Do not classify optional absent apps or reopen notices as errors.
+- Explain that some apps keep GTK processes alive after their windows close;
+  recommend signing out/in for the most consistent desktop-wide refresh.
+- Retry eligible unresolved app updates once during Apply, inherit native GTK
+  profile enrollment within an already configured app, and add the missing
+  palette-coloured Ptyxis icon alias. Preserve profile locks and recovery journals.
+- Make repeated login-screen matching reuse a verified configured publisher
+  without authentication; retain administrator setup for installation/migration.
+- Preserve Beta 2 previews, recovery and graphical installer. See
+  [Beta 2.5 notes](BETA25_NOTES.md) for updating and remaining verification limits.
+
 ## 0.2.0-beta.2 — Beta 2 — 2026-12-01
 
 - Preview the selected preset with isolated native GTK4/libadwaita and Qt6/Fusion
