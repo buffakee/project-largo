@@ -28,6 +28,11 @@ IDENTITY = dict(name='project-largo', epoch='0', version='0.2.0~beta.1.2', relea
 
 class RpmInstaller(unittest.TestCase):
     def setUp(self):
+        # Fedora executable availability is a fixture here; transactions are
+        # mocked and these boundary tests also run on the Ubuntu CI runner.
+        tools = patch.object(core.os, 'access', return_value=True)
+        tools.start()
+        self.addCleanup(tools.stop)
         self.temporary = tempfile.TemporaryDirectory()
         self.addCleanup(self.temporary.cleanup)
         self.root = Path(self.temporary.name)

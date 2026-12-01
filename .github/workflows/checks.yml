@@ -8,7 +8,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Install isolated test dependencies
-        run: sudo apt-get update && sudo apt-get install -y python3-gi python3-pil gsettings-desktop-schemas liblz4-1
+        run: sudo apt-get update && sudo apt-get install -y python3-gi python3-pil gsettings-desktop-schemas liblz4-1 rpm
       - name: Isolated package and recovery tests
         run: /usr/bin/python3 -m unittest discover -s tests -v
       - name: Build and check the prerelease source kit
