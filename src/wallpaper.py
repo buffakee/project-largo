@@ -45,7 +45,7 @@ def restore(engine, name):
         if not obj.props.settings_schema.get_key(key).range_check(GLib.Variant('s', saved[key])):
             raise ValueError('Invalid saved background setting: ' + key)
     for key in KEYS:
-        if hasattr(engine, 'set_string'):
+        if getattr(engine, 'ACTIVE_OPERATION', None) is not None:
             engine.set_string('org.gnome.desktop.background', key, saved[key])
         else:
             obj.set_string(key, saved[key])

@@ -22,6 +22,8 @@
   light/dark colours, and remove the extra Niri/Noctalia header sentence.
 - Retain all Beta 1 hotfixes and add a shared parallel-work/release handoff protocol.
   See [BETA2_NOTES.md](BETA2_NOTES.md) for upgrading and the verification boundaries.
+- Keep standalone wallpaper restoration independent of the User Themes extension;
+  palette operations still journal wallpaper setting writes for recovery.
 
 ## 0.2.0-beta.1.2 — Beta 1 Hotfix 2 — 2026-12-01
 
